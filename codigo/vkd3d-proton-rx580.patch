@@ -28,7 +28,7 @@ new file mode 100644
 index 00000000..9d689d0e
 --- /dev/null
 +++ b/libs/vkd3d/maintenance5_compat.c
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,232 @@
 +/*
 + * Compatibility for drivers without VK_KHR_maintenance5 / VK_KHR_maintenance6
 + * (for example AMD's Windows driver for Polaris, RX 400/500).
@@ -128,16 +128,24 @@ index 00000000..9d689d0e
 +        uint32_t count, const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *allocator,
 +        VkPipeline *pipelines)
 +{
-+    struct compat_pipeline_flags saved[COMPAT_MAX_BATCH];
++    struct compat_pipeline_flags saved_stack[COMPAT_MAX_BATCH];
++    struct compat_pipeline_flags *saved = saved_stack;
 +    VkGraphicsPipelineCreateInfo *mut = (VkGraphicsPipelineCreateInfo *)infos;
-+    uint32_t i, n = min(count, COMPAT_MAX_BATCH);
++    uint32_t i, n = count;
 +    VkResult vr;
 +
++    if (count > COMPAT_MAX_BATCH && !(saved = vkd3d_calloc(count, sizeof(*saved))))
++    {
++        saved = saved_stack;
++        n = COMPAT_MAX_BATCH;
++    }
 +    for (i = 0; i < n; i++)
 +        compat_pipeline_flags_apply(&mut[i], &mut[i].flags, &saved[i]);
 +    vr = real_vkCreateGraphicsPipelines(device, cache, count, infos, allocator, pipelines);
 +    for (i = 0; i < n; i++)
 +        compat_pipeline_flags_restore(&mut[i].flags, &saved[i]);
++    if (saved != saved_stack)
++        vkd3d_free(saved);
 +    return vr;
 +}
 +
@@ -145,16 +153,24 @@ index 00000000..9d689d0e
 +        uint32_t count, const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator,
 +        VkPipeline *pipelines)
 +{
-+    struct compat_pipeline_flags saved[COMPAT_MAX_BATCH];
++    struct compat_pipeline_flags saved_stack[COMPAT_MAX_BATCH];
++    struct compat_pipeline_flags *saved = saved_stack;
 +    VkComputePipelineCreateInfo *mut = (VkComputePipelineCreateInfo *)infos;
-+    uint32_t i, n = min(count, COMPAT_MAX_BATCH);
++    uint32_t i, n = count;
 +    VkResult vr;
 +
++    if (count > COMPAT_MAX_BATCH && !(saved = vkd3d_calloc(count, sizeof(*saved))))
++    {
++        saved = saved_stack;
++        n = COMPAT_MAX_BATCH;
++    }
 +    for (i = 0; i < n; i++)
 +        compat_pipeline_flags_apply(&mut[i], &mut[i].flags, &saved[i]);
 +    vr = real_vkCreateComputePipelines(device, cache, count, infos, allocator, pipelines);
 +    for (i = 0; i < n; i++)
 +        compat_pipeline_flags_restore(&mut[i].flags, &saved[i]);
++    if (saved != saved_stack)
++        vkd3d_free(saved);
 +    return vr;
 +}
 +
@@ -224,11 +240,17 @@ index 00000000..9d689d0e
 +{
 +    WARN("VK_KHR_maintenance5/6 not supported: using the legacy-flags compatibility path.\n");
 +
-+    real_vkCreateGraphicsPipelines = procs->vkCreateGraphicsPipelines;
-+    real_vkCreateComputePipelines = procs->vkCreateComputePipelines;
-+    real_vkCreateBuffer = procs->vkCreateBuffer;
-+    real_vkCreateBufferView = procs->vkCreateBufferView;
-+    real_vkGetDeviceBufferMemoryRequirements = procs->vkGetDeviceBufferMemoryRequirements;
++    if (procs->vkCreateGraphicsPipelines != compat_vkCreateGraphicsPipelines)
++        real_vkCreateGraphicsPipelines = procs->vkCreateGraphicsPipelines;
++    if (procs->vkCreateComputePipelines != compat_vkCreateComputePipelines)
++        real_vkCreateComputePipelines = procs->vkCreateComputePipelines;
++    if (procs->vkCreateBuffer != compat_vkCreateBuffer)
++        real_vkCreateBuffer = procs->vkCreateBuffer;
++    if (procs->vkCreateBufferView != compat_vkCreateBufferView)
++        real_vkCreateBufferView = procs->vkCreateBufferView;
++    if (procs->vkGetDeviceBufferMemoryRequirements &&
++            procs->vkGetDeviceBufferMemoryRequirements != compat_vkGetDeviceBufferMemoryRequirements)
++        real_vkGetDeviceBufferMemoryRequirements = procs->vkGetDeviceBufferMemoryRequirements;
 +    real_vkCmdBindIndexBuffer = procs->vkCmdBindIndexBuffer;
 +
 +    procs->vkCreateGraphicsPipelines = compat_vkCreateGraphicsPipelines;

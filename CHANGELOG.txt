@@ -3,6 +3,22 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.3.0 (Vagenis580) ==
+- RX 580 8 GB focus (VRAM & stability):
+  - Lowered default mesh emulation buffer from 192 MB to 128 MB per bank
+    (256 MB total instead of 384 MB), saving 128 MB of fixed VRAM; now
+    configurable in Options (96, 128, or 192 MB).
+  - Eliminated 20+ MB/session of vkd3d.log alignment warning spam
+    (VKD3D_DEBUG=err, DXVK_LOG_LEVEL=error), reducing disk I/O in gameplay.
+  - Added Options toggles to mitigate/diagnose device removed hangs: full
+    mesh shader UAV barrier (LARP_MESH_BARRIER=full) and GPU fault
+    diagnostics (VKD3D_CONFIG=fault).
+- vkd3d-proton (patch):
+  - Removed silent 64-pipeline batch cap in maintenance5_compat.c (dynamic
+    allocation when count > 64).
+  - Guarded vkd3d_maintenance5_compat_install against recursive re-hooking.
+- Launcher updater and caption updated for JhonyGoncalves/LMScenova-Larp (Vagenis580).
+
 == 1.2.0 (2026-12-09) ==
 - Much faster first run: larp used to compile all ~60 thousand pipelines the
   game creates, and only ~4,600 are used. Now it compiles only the used ones

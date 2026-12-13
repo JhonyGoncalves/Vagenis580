@@ -262,6 +262,15 @@ timecycle_quality = low
                 Get<RadioButton>("HomeFps" + fps).Checked += (s, e) => { if (!loading) { options.FrameRate = value; SaveOptions(); ShowOptions(); } };
                 Get<RadioButton>("OptFps" + fps).Checked += (s, e) => { if (!loading) { options.FrameRate = value; SaveOptions(); ShowOptions(); } };
             }
+            foreach (var mb in new[] { "96", "128", "192" })
+            {
+                var value = mb;
+                Get<RadioButton>("OptMeshBank" + mb).Checked += (s, e) => { if (!loading) { options.MeshBankMb = value; SaveOptions(); ShowOptions(); } };
+            }
+            Get<RadioButton>("OptBarrierDefault").Checked += (s, e) => { if (!loading) { options.MeshBarrier = "default"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptBarrierFull").Checked += (s, e) => { if (!loading) { options.MeshBarrier = "full"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFaultOff").Checked += (s, e) => { if (!loading) { options.GpuFaultDebug = "off"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFaultOn").Checked += (s, e) => { if (!loading) { options.GpuFaultDebug = "on"; SaveOptions(); ShowOptions(); } };
 
             options = Options.Read(Path.Combine(root, "options.ini"), out var optionsError);
             ShowOptions();
@@ -367,6 +376,12 @@ timecycle_quality = low
             foreach (var fps in new[] { "30", "40", "60" })
                 Get<RadioButton>("HomeFps" + fps).IsChecked = Get<RadioButton>("OptFps" + fps).IsChecked = options.FrameRate == fps;
             Get<TextBox>("BudgetBox").Text = options.StreamBudget;
+            foreach (var mb in new[] { "96", "128", "192" })
+                Get<RadioButton>("OptMeshBank" + mb).IsChecked = options.MeshBankMb == mb;
+            Get<RadioButton>("OptBarrierDefault").IsChecked = options.MeshBarrier == "default";
+            Get<RadioButton>("OptBarrierFull").IsChecked = options.MeshBarrier == "full";
+            Get<RadioButton>("OptFaultOff").IsChecked = options.GpuFaultDebug == "off";
+            Get<RadioButton>("OptFaultOn").IsChecked = options.GpuFaultDebug == "on";
             loading = false;
         }
 
@@ -503,7 +518,8 @@ timecycle_quality = low
 
         sealed class Options
         {
-            public string Console = "series-s", FrameRate = "30", StreamBudget = "default", Language = "auto";
+            public string Console = "series-s", FrameRate = "30", StreamBudget = "default", Language = "auto",
+                MeshBankMb = "128", MeshBarrier = "default", GpuFaultDebug = "off";
 
             public static Options Read(string file, out string error)
             {
@@ -523,6 +539,9 @@ timecycle_quality = low
                     else if (key == "frame_rate" && (value == "30" || value == "40" || value == "60")) o.FrameRate = value;
                     else if (key == "stream_budget" && ValidBudget(value)) o.StreamBudget = value;
                     else if (key == "language" && (value == "auto" || value == "pt" || value == "en")) o.Language = value;
+                    else if (key == "mesh_bank_mb" && (value == "96" || value == "128" || value == "192")) o.MeshBankMb = value;
+                    else if (key == "mesh_barrier" && (value == "default" || value == "full")) o.MeshBarrier = value;
+                    else if (key == "gpu_fault_debug" && (value == "off" || value == "on")) o.GpuFaultDebug = value;
                     else error = error ?? L.T("Linha {0} não vale: \"{1}\".", n, raw.Trim());
                 }
                 return o;
@@ -531,15 +550,19 @@ timecycle_quality = low
             public static bool ValidBudget(string v) => v == "default" || Regex.IsMatch(v, "^[1-9][0-9]{0,6}$");
 
             public string Text() =>
-                "; Opções do LMScenova-Larp.exe: a página Opções do lançador grava este arquivo.\r\n" +
+                "; Opções do LMScenova-Larp.exe (branch Vagenis580): a página Opções do lançador grava este arquivo.\r\n" +
                 ";\r\n" +
                 "; console: series-s (usa menos memória de vídeo, melhor para 8 GB) ou series-x.\r\n" +
                 "; frame_rate: 30, 40 ou 60 quadros por segundo; vence o limite do menu F10.\r\n" +
                 "; stream_budget: default, ou um número de MB menor que o do jogo (3977 no Series S,\r\n" +
-                ";   6236 no Series X), como 2000, para uma placa cuja memória enche.\r\n" +
+                ";   6236 no Series X), como 2560 ou 2048, para uma RX 580 8 GB cuja memória enche.\r\n" +
                 "; language: auto (a do Windows), pt ou en. / The launcher's language: auto, pt or en.\r\n" +
+                "; mesh_bank_mb: 96, 128 (padrão, 256 MB totais) ou 192 (384 MB totais) para emulação de mesh.\r\n" +
+                "; mesh_barrier: default ou full (barreira UAV completa, mais estável contra device removed).\r\n" +
+                "; gpu_fault_debug: off ou on (ativa VKD3D_CONFIG=fault para diagnosticar travamentos da GPU).\r\n" +
                 "\r\nconsole = " + Console + "\r\nframe_rate = " + FrameRate + "\r\nstream_budget = " + StreamBudget +
-                "\r\nlanguage = " + Language + "\r\n";
+                "\r\nlanguage = " + Language + "\r\nmesh_bank_mb = " + MeshBankMb +
+                "\r\nmesh_barrier = " + MeshBarrier + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
         }
 
         void SaveOptions()
@@ -676,8 +699,8 @@ timecycle_quality = low
                 ("LARP_DS_TRIGGERS", "1"),
                 ("LARP_PROMPTS", "auto"),
                 ("LARP_TRAINER", "1"),
-                // The game window's caption: "Americas LMScenova - Larp 10 fps" (a core without it ignores it).
-                ("LARP_CAPTION_NAME", "LMScenova - Larp"),
+                // The game window's caption: "Americas Vagenis580 - Larp 10 fps" (a core without it ignores it).
+                ("LARP_CAPTION_NAME", "Vagenis580 - Larp"),
                 // D3D12 through vkd3d-proton (d3d12.dll, d3d12core.dll) and DXVK (dxgi.dll) in bin\.
                 ("LARP_ALLOW_NO_RT", "1"),
                 ("VKD3D_SHADER_MODEL", "6_6"),
@@ -697,15 +720,19 @@ timecycle_quality = low
                 ("LARP_RT_SKIP_DEAD", "0"),
                 // Mesh emulation, from the 02:26 core on (an older core ignores the bank and must not get the
                 // group count: there it is part of every pipeline's identity, so all shaders would be rebuilt).
-                ("LARP_MESH_BANK_MB", "192"),
+                // Vagenis580: default 128 MB per bank (256 MB total instead of 384 MB) to ease 8 GB VRAM pressure.
+                ("LARP_MESH_BANK_MB", options.MeshBankMb),
                 ("LARP_MESH_BATCH_GROUPS", "704"),
                 ("LARP_PRELOAD_THREADS", threads.ToString()),
-                ("VKD3D_DEBUG", "warn"),
+                // Vagenis580: "err" avoids 20+ MB/session of Polaris 64KB->256KB alignment warning spam in vkd3d.log.
+                ("VKD3D_DEBUG", "err"),
                 ("VKD3D_LOG_FILE", Path.Combine(logs, "vkd3d.log")),
                 ("DXVK_LOG_PATH", logs),
-                ("DXVK_LOG_LEVEL", "warn"),
+                ("DXVK_LOG_LEVEL", "error"),
             };
             foreach (var (k, v) in set) env[k] = v;
+            if (options.MeshBarrier == "full") env["LARP_MESH_BARRIER"] = "full";
+            if (options.GpuFaultDebug == "on") env["VKD3D_CONFIG"] = "fault";
             return env;
         }
 
@@ -866,7 +893,7 @@ timecycle_quality = low
         // closes. Offline, a private repository or any other failure of the check: nothing is said.
         // LMSCENOVA_UPDATE_URL points the check at another release JSON (tests only).
 
-        const string Repo = "mateuspserra/LMScenova-Larp";
+        const string Repo = "JhonyGoncalves/LMScenova-Larp";
 
         sealed class UpdateInfo { public string Tag, Url, Sha256, Name; }
 
@@ -1522,6 +1549,21 @@ timecycle_quality = low
             ["Feche e abra o lançador de novo. ({0})"] = "Close the launcher and open it again. ({0})",
             ["Não achei {0}"] = "{0} not found",
             ["Não consegui abrir {0}"] = "Couldn't open {0}",
+            ["Deixe em default ou teste 2560 / 2048 na RX 580 8 GB se a memória de vídeo encher (3977 no Series S, 6236 no Series X)."] = "Leave as default or try 2560 / 2048 on RX 580 8 GB if video memory fills up (3977 on Series S, 6236 on Series X).",
+            ["RX 580 8 GB — Estabilidade e VRAM (Vagenis580)"] = "RX 580 8 GB — Stability & VRAM (Vagenis580)",
+            ["Buffer de mesh emulation (por banco)"] = "Mesh emulation buffer (per bank)",
+            ["96 MB (192 total)"] = "96 MB (192 total)",
+            ["128 MB (256, padrão)"] = "128 MB (256, default)",
+            ["192 MB (384 total)"] = "192 MB (384 total)",
+            ["São 2 bancos fixos na VRAM. 128 MB economiza 128 MB de VRAM em relação à 1.2.0."] = "There are 2 fixed banks in VRAM. 128 MB saves 128 MB of VRAM compared to 1.2.0.",
+            ["Barreira de sincronização dos mesh shaders"] = "Mesh shader synchronization barrier",
+            ["Padrão (mais rápido)"] = "Default (faster)",
+            ["Completa (mais estável)"] = "Full (more stable)",
+            ["Teste Completa (LARP_MESH_BARRIER=full) se ocorrer travamento da placa (device removed)."] = "Try Full (LARP_MESH_BARRIER=full) if GPU hangs (device removed) occur.",
+            ["Diagnóstico de falha da GPU (VKD3D_CONFIG=fault)"] = "GPU fault diagnostics (VKD3D_CONFIG=fault)",
+            ["Desligado"] = "Off",
+            ["Ligado (relato de crash)"] = "On (crash report)",
+            ["Quando ligado, grava o endereço e a causa exata no vkd3d.log se a placa travar (pode reduzir um pouco o fps)."] = "When on, logs the exact fault address and cause to vkd3d.log on GPU hang (may slightly reduce fps).",
         };
     }
 

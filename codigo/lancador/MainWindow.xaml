@@ -585,7 +585,37 @@
                   <TextBox x:Name="BudgetBox" Width="120"/>
                   <Button x:Name="BudgetSave" Style="{StaticResource Ghost}" Content="Salvar" Height="36" Margin="10,0,0,0" Padding="18,0"/>
                 </StackPanel>
-                <TextBlock x:Name="BudgetNote" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0" Text="Deixe em default. Só um número menor que o do jogo (3977 no Series S, 6236 no Series X) muda algo, como 2000, se a memória de vídeo encher."/>
+                <TextBlock x:Name="BudgetNote" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0" Text="Deixe em default ou teste 2560 / 2048 na RX 580 8 GB se a memória de vídeo encher (3977 no Series S, 6236 no Series X)."/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}">
+              <StackPanel>
+                <TextBlock Text="RX 580 8 GB — Estabilidade e VRAM (Vagenis580)" Style="{StaticResource H2}"/>
+                <TextBlock Text="Buffer de mesh emulation (por banco)" Style="{StaticResource Label}" Margin="0,4,0,6"/>
+                <Border Style="{StaticResource SegGroup}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="OptMeshBank96" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="96 MB (192 total)"/>
+                    <RadioButton x:Name="OptMeshBank128" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="128 MB (256, padrão)"/>
+                    <RadioButton x:Name="OptMeshBank192" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="192 MB (384 total)"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="São 2 bancos fixos na VRAM. 128 MB economiza 128 MB de VRAM em relação à 1.2.0." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
+                <TextBlock Text="Barreira de sincronização dos mesh shaders" Style="{StaticResource Label}"/>
+                <Border Style="{StaticResource SegGroup}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="OptBarrierDefault" Style="{StaticResource Seg}" GroupName="optBarrier" Content="Padrão (mais rápido)"/>
+                    <RadioButton x:Name="OptBarrierFull" Style="{StaticResource Seg}" GroupName="optBarrier" Content="Completa (mais estável)"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="Teste Completa (LARP_MESH_BARRIER=full) se ocorrer travamento da placa (device removed)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
+                <TextBlock Text="Diagnóstico de falha da GPU (VKD3D_CONFIG=fault)" Style="{StaticResource Label}"/>
+                <Border Style="{StaticResource SegGroup}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="OptFaultOff" Style="{StaticResource Seg}" GroupName="optFault" Content="Desligado"/>
+                    <RadioButton x:Name="OptFaultOn" Style="{StaticResource Seg}" GroupName="optFault" Content="Ligado (relato de crash)"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="Quando ligado, grava o endereço e a causa exata no vkd3d.log se a placa travar (pode reduzir um pouco o fps)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
               </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}">
