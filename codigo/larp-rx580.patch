@@ -3640,7 +3640,7 @@ index 7613916..5ddd6a0 100644
  /// for an absent stage): what [`HostPipeline::new`]'s `code` points the
  /// description at.
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index c394cc5..b5c6074 100644
+index c394cc5..b226f4b 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -385,9 +385,8 @@ pub(crate) fn key_of<'a>(shaders: impl Iterator<Item = (&'a str, &'a str)>, grap
@@ -3655,7 +3655,18 @@ index c394cc5..b5c6074 100644
      const END: &[u8] = b"_Wrapped";
      let end = container.windows(END.len()).position(|w| w == END)? + END.len();
      let start = container[..end]
-@@ -991,7 +990,8 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
+@@ -988,10 +987,19 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
+     }
+     if p.made.get().is_none() {
+         start(p, REQUESTED);
++        // Vagenis580 (Fase C): cap wait on non-culling compute pipelines (`LARP_COMPUTE_WAIT_MS`,
++        // e.g. 50 ms) to eliminate 4-11 s freezes on Polaris while keeping full waits for culling/bake.
++        if p.computes() && !is_critical_compute(p) {
++            if let Some(cap) = compute_wait_cap() {
++                wait_budgeted(p, frame, cap);
++                return p.made.get()?.as_ref();
++            }
++        }
          match budgeted_wait(
              p.lasting(),
              p.base.is_some(),
@@ -3665,7 +3676,7 @@ index c394cc5..b5c6074 100644
              pipeline_wait_budget(),
              quad_variant_waits(),
          ) {
-@@ -1081,6 +1081,23 @@ fn parse_wait_budget(raw: Option<&str>) -> Option<Duration> {
+@@ -1081,6 +1089,47 @@ fn parse_wait_budget(raw: Option<&str>) -> Option<Duration> {
      (ms > 0).then(|| Duration::from_millis(ms))
  }
  
@@ -3686,10 +3697,34 @@ index c394cc5..b5c6074 100644
 +    })
 +}
 +
++/// Vagenis580 (Fase C): per-frame wait cap in ms for non-culling compute pipelines
++/// (`LARP_COMPUTE_WAIT_MS=<ms>`, e.g. 50). Unset or 0 keeps the full blocking wait.
++fn compute_wait_cap() -> Option<Duration> {
++    static CAP: OnceLock<Option<Duration>> = OnceLock::new();
++    *CAP.get_or_init(|| {
++        let raw = std::env::var("LARP_COMPUTE_WAIT_MS").ok();
++        let cap = parse_wait_budget(raw.as_deref());
++        if let Some(d) = cap {
++            tracing::info!(ms = d.as_millis() as u64, "pipelines: non-culling compute wait capped (LARP_COMPUTE_WAIT_MS)");
++        }
++        cap
++    })
++}
++
++/// Compute shaders that must still finish before proceeding (culling, visibility,
++/// skinning, indirect argument generation) so trees/objects do not vanish.
++fn is_critical_compute(p: &Pending) -> bool {
++    const KEEP: [&[u8]; 7] = [b"Cull", b"cull", b"Visib", b"Occlusion", b"Skin", b"Indirect", b"Bake"];
++    p.shaders.iter().any(|s| {
++        let c: &[u8] = &s.container;
++        KEEP.iter().any(|k| c.windows(k.len()).any(|w| w == *k))
++    })
++}
++
  /// Opt-in per-frame wait budget (`LARP_PIPELINE_WAIT_MS=<ms>`) for
  /// non-lasting graphics pipelines. Unset or 0 keeps the default wait path.
  fn pipeline_wait_budget() -> Option<Duration> {
-@@ -1641,11 +1658,47 @@ fn queue(p: &Arc<Pending>) {
+@@ -1641,11 +1690,47 @@ fn queue(p: &Arc<Pending>) {
      if queue_skips_warmed(p.warmed.load(Ordering::Relaxed), p.world.load(Ordering::Relaxed)) {
          return;
      }
@@ -3737,7 +3772,7 @@ index c394cc5..b5c6074 100644
  /// Whether [`queue`] leaves a pipeline to its first draw: one warmed from
  /// its blob and released, unless it is kept for the world's load.
  fn queue_skips_warmed(warmed: bool, world: bool) -> bool {
-@@ -1980,6 +2033,7 @@ fn progress() {
+@@ -1980,6 +2065,7 @@ fn progress() {
          let mut shown: Option<(u64, u64, bool)> = None;
          let mut last_commit_sample = Instant::now();
          let mut commit_warning_active = false;
@@ -3745,7 +3780,7 @@ index c394cc5..b5c6074 100644
          loop {
              std::thread::sleep(Duration::from_millis(250));
              let paused = DRAWN_COMMIT_LOW.load(Ordering::Relaxed);
-@@ -2012,6 +2066,19 @@ fn progress() {
+@@ -2012,6 +2098,19 @@ fn progress() {
              let loaded = super::blobs::LOADED.load(Ordering::Relaxed).saturating_sub(batch_loaded_from);
              let loading_cache = loaded > 0 && loaded >= compiled;
              let hold = HOLD.load(Ordering::Relaxed);
@@ -3765,7 +3800,7 @@ index c394cc5..b5c6074 100644
              if waiting == 0 {
                  let since = *empty_since.get_or_insert_with(Instant::now);
                  if hold && LISTED_QUEUED.load(Ordering::Relaxed) && since.elapsed() >= HOLD_EMPTY {
-@@ -2026,6 +2093,7 @@ fn progress() {
+@@ -2026,6 +2125,7 @@ fn progress() {
                      tracing::info!(
                          made,
                          resident_graphics = KEPT_FOR_DRAWS.load(Ordering::Relaxed),
@@ -3773,7 +3808,7 @@ index c394cc5..b5c6074 100644
                          loaded_with_blob = super::blobs::LOADED.load(Ordering::Relaxed),
                          skipped_with_blob = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
                          created_without_blob = super::blobs::MADE.load(Ordering::Relaxed),
-@@ -2075,6 +2143,19 @@ fn progress() {
+@@ -2075,6 +2175,19 @@ fn progress() {
      }
  }
  
@@ -3793,7 +3828,7 @@ index c394cc5..b5c6074 100644
  /// The progress panel: the count, and a bar under it, the panel widened
  /// for a title longer than the English one ([`crate::overlay::Panel::fit`]).
  fn progress_panel(made: u64, of: u64, loading_cache: bool) -> crate::overlay::Panel {
-@@ -2910,10 +2991,59 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
+@@ -2910,10 +3023,59 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
      is_amd && shaders.iter().any(|s| s.hash.eq_ignore_ascii_case(AMD_GLASS_PREPASS))
  }
  
@@ -3853,7 +3888,7 @@ index c394cc5..b5c6074 100644
      if amd_glass_left_out(shaders) {
          return Some("AMD amdxc64 breakable-glass prepass crash workaround (LARP_AMD_GLASS_PREPASS=1 keeps it)");
      }
-@@ -3153,12 +3283,24 @@ fn guard_start() {
+@@ -3153,12 +3315,24 @@ fn guard_start() {
          // Only AMD's D3D12 compiler is known to crash so (#208): with no
          // `amdxc64.dll` in the process (other vendors, Wine/vkd3d) nothing
          // is caught, and where it is loaded only faults inside it are.
@@ -3883,7 +3918,7 @@ index c394cc5..b5c6074 100644
          // SAFETY: an unnamed auto-reset event, no security attributes.
          let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
          if event.is_null() {
-@@ -3175,7 +3317,11 @@ fn guard_start() {
+@@ -3175,7 +3349,11 @@ fn guard_start() {
          unsafe {
              AddVectoredExceptionHandler(1, Some(compiler_crashed));
          }
@@ -3896,7 +3931,7 @@ index c394cc5..b5c6074 100644
      });
  }
  
-@@ -3184,12 +3330,16 @@ fn guard_start() {
+@@ -3184,12 +3362,16 @@ fn guard_start() {
  static AMDXC_BASE: AtomicU64 = AtomicU64::new(0);
  static AMDXC_END: AtomicU64 = AtomicU64::new(0);
  
@@ -3916,7 +3951,7 @@ index c394cc5..b5c6074 100644
      // SAFETY: a NUL-terminated name; the module, if found, stays loaded with
      // the device, and the query only fills `info`.
      unsafe {
-@@ -3217,24 +3367,30 @@ unsafe extern "system" fn compiler_crashed(
+@@ -3217,24 +3399,30 @@ unsafe extern "system" fn compiler_crashed(
      // SAFETY: the system passes a live record.
      unsafe {
          let record = &*(*info).ExceptionRecord;
@@ -3953,7 +3988,7 @@ index c394cc5..b5c6074 100644
          let slot = WORKER_SLOT.try_with(|s| s.get()).unwrap_or(usize::MAX);
          if slot >= MAX_SLOTS {
              return EXCEPTION_CONTINUE_SEARCH;
-@@ -3736,6 +3892,8 @@ mod tests {
+@@ -3736,6 +3924,8 @@ mod tests {
              container: Default::default(),
              translated: OnceLock::new(),
              quad: OnceLock::new(),
@@ -3963,15 +3998,16 @@ index c394cc5..b5c6074 100644
          Arc::new(Pending::new(vec![shader], None))
      }
 diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
-index 3b6438c..bbcd5e2 100644
+index 3b6438c..51bd800 100644
 --- a/crates/larp-gpu/src/pipeline/manifest.rs
 +++ b/crates/larp-gpu/src/pipeline/manifest.rs
-@@ -51,7 +51,17 @@ const STALE: &str = "another build's, replaced at the next save";
+@@ -51,7 +51,18 @@ const STALE: &str = "another build's, replaced at the next save";
  /// Variables of these names change nothing a blob's name follows from:
  /// runtime knobs, logging, stall and crash diagnostics, and this switch
  /// itself.
 -const RUNTIME_ONLY: [&str; 19] = [
-+const RUNTIME_ONLY: [&str; 32] = [
++const RUNTIME_ONLY: [&str; 33] = [
++    "LARP_COMPUTE_WAIT_MS",
 +    "LARP_PIPELINE_DROP_LATE",
 +    "LARP_EXPOSURE",
 +    "LARP_MESH_INDIRECT_PARTS",
@@ -3985,7 +4021,7 @@ index 3b6438c..bbcd5e2 100644
      "LARP_PRELOAD",
      "LARP_KEEP_GRAPHICS_PIPELINES",
      "LARP_KEEP_DRAWN_PIPELINES",
-@@ -67,13 +77,16 @@ const RUNTIME_ONLY: [&str; 19] = [
+@@ -67,13 +78,16 @@ const RUNTIME_ONLY: [&str; 19] = [
      "LARP_TRACY_FINE",
      "LARP_TRACY_WAIT",
      "LARP_WARM_MANIFEST",

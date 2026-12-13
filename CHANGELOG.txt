@@ -3,6 +3,18 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.4 (Vagenis580 — Phase C: Anti-Stutter & Custom Launcher) ==
+- Anti-freeze compute shader compilation cap (LARP_COMPUTE_WAIT_MS=50):
+  - Non-critical compute pipelines wait at most 50 ms per frame and finish
+    compiling in the background, eliminating 4–11 s freezes on RX 580.
+  - Critical visibility/geometry shaders (Cull, Visib, Occlusion, Skin,
+    Indirect, Bake) keep full blocking waits so world objects do not vanish.
+- Custom Vagenis580 launcher (Charcoal & Cinnabar flat design system):
+  - Clean Home screen for newcomers and complete RX 580 controls in Options,
+    including the new Compute shader compilation toggle (50 ms / Full).
+- Fork repository renamed to JhonyGoncalves/Vagenis580 with updated
+  technical + plain-language READMEs (PT/EN).
+
 == 1.0.0-pre.3 (Vagenis580 — Phase B: Graphical Fidelity & Lighting) ==
 - Eliminated 100% of WaveSize(32) validation errors on RX 580 (Polaris wave64):
   - Guarded 67 replacement compute shaders (*.compute.hlsl) with

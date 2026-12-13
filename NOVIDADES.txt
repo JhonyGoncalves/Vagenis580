@@ -3,6 +3,19 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 1.0.0-pre.4 (Vagenis580 — Fase C: Anti-Travadas e Novo Lançador) ==
+- Anti-travadas de compilação (LARP_COMPUTE_WAIT_MS=50):
+  - Compute pipelines não-críticos agora esperam no máximo 50 ms por quadro
+    e terminam em segundo plano, eliminando congelamentos de 4–11 s na RX 580.
+  - Shaders críticos de visibilidade/geometria (Cull, Visib, Occlusion, Skin,
+    Indirect, Bake) continuam com espera completa para objetos não sumirem.
+- Novo lançador personalizado Vagenis580 (sistema Carvão & Cinábrio):
+  - Interface plana sem sombras/gradientes, simples na tela inicial para quem
+    está começando e completa na aba Opções para ajustes avançados na RX 580.
+  - Nova opção na UI: Compilação de compute shaders (50 ms padrão / Completa).
+- Repositório oficial do fork renomeado para JhonyGoncalves/Vagenis580 e
+  READMEs (PT/EN) atualizados em formato técnico + didático.
+
 == 1.0.0-pre.3 (Vagenis580 — Fase B: Fidelidade Gráfica e Iluminação) ==
 - Zera 100% dos erros de WaveSize(32) na RX 580 (Polaris wave64-only):
   - 67 shaders substitutos (*.compute.hlsl) em shaders/replace/ protegidos

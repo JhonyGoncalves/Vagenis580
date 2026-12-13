@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.3.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.3")]
+[assembly: AssemblyFileVersion("0.9.4.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.4")]
 
 namespace LarpRx580
 {
@@ -271,6 +271,8 @@ timecycle_quality = low
             Get<RadioButton>("OptBarrierFull").Checked += (s, e) => { if (!loading) { options.MeshBarrier = "full"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptFaultOff").Checked += (s, e) => { if (!loading) { options.GpuFaultDebug = "off"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptFaultOn").Checked += (s, e) => { if (!loading) { options.GpuFaultDebug = "on"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptComputeCap50").Checked += (s, e) => { if (!loading) { options.ComputeWaitMs = "50"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptComputeCapOff").Checked += (s, e) => { if (!loading) { options.ComputeWaitMs = "0"; SaveOptions(); ShowOptions(); } };
 
             options = Options.Read(Path.Combine(root, "options.ini"), out var optionsError);
             ShowOptions();
@@ -382,6 +384,8 @@ timecycle_quality = low
             Get<RadioButton>("OptBarrierFull").IsChecked = options.MeshBarrier == "full";
             Get<RadioButton>("OptFaultOff").IsChecked = options.GpuFaultDebug == "off";
             Get<RadioButton>("OptFaultOn").IsChecked = options.GpuFaultDebug == "on";
+            Get<RadioButton>("OptComputeCap50").IsChecked = options.ComputeWaitMs == "50";
+            Get<RadioButton>("OptComputeCapOff").IsChecked = options.ComputeWaitMs == "0";
             loading = false;
         }
 
@@ -519,7 +523,7 @@ timecycle_quality = low
         sealed class Options
         {
             public string Console = "series-s", FrameRate = "30", StreamBudget = "default", Language = "auto",
-                MeshBankMb = "128", MeshBarrier = "default", GpuFaultDebug = "off";
+                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", GpuFaultDebug = "off";
 
             public static Options Read(string file, out string error)
             {
@@ -541,6 +545,7 @@ timecycle_quality = low
                     else if (key == "language" && (value == "auto" || value == "pt" || value == "en")) o.Language = value;
                     else if (key == "mesh_bank_mb" && (value == "96" || value == "128" || value == "192")) o.MeshBankMb = value;
                     else if (key == "mesh_barrier" && (value == "default" || value == "full")) o.MeshBarrier = value;
+                    else if (key == "compute_wait_ms" && (value == "50" || value == "0")) o.ComputeWaitMs = value;
                     else if (key == "gpu_fault_debug" && (value == "off" || value == "on")) o.GpuFaultDebug = value;
                     else error = error ?? L.T("Linha {0} não vale: \"{1}\".", n, raw.Trim());
                 }
@@ -559,10 +564,11 @@ timecycle_quality = low
                 "; language: auto (a do Windows), pt ou en. / The launcher's language: auto, pt or en.\r\n" +
                 "; mesh_bank_mb: 96, 128 (padrão, 256 MB totais) ou 192 (384 MB totais) para emulação de mesh.\r\n" +
                 "; mesh_barrier: default ou full (barreira UAV completa, mais estável contra device removed).\r\n" +
+                "; compute_wait_ms: 50 (padrão, sem travadas de 4+ s) ou 0 (espera completa).\r\n" +
                 "; gpu_fault_debug: off ou on (ativa VKD3D_CONFIG=fault para diagnosticar travamentos da GPU).\r\n" +
                 "\r\nconsole = " + Console + "\r\nframe_rate = " + FrameRate + "\r\nstream_budget = " + StreamBudget +
                 "\r\nlanguage = " + Language + "\r\nmesh_bank_mb = " + MeshBankMb +
-                "\r\nmesh_barrier = " + MeshBarrier + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
+                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
         }
 
         void SaveOptions()
@@ -733,6 +739,7 @@ timecycle_quality = low
             };
             foreach (var (k, v) in set) env[k] = v;
             if (options.MeshBarrier == "full") env["LARP_MESH_BARRIER"] = "full";
+            if (options.ComputeWaitMs != "0") env["LARP_COMPUTE_WAIT_MS"] = options.ComputeWaitMs;
             if (options.GpuFaultDebug == "on") env["VKD3D_CONFIG"] = "fault";
             return env;
         }
@@ -894,7 +901,7 @@ timecycle_quality = low
         // closes. Offline, a private repository or any other failure of the check: nothing is said.
         // LMSCENOVA_UPDATE_URL points the check at another release JSON (tests only).
 
-        const string Repo = "JhonyGoncalves/LMScenova-Larp";
+        const string Repo = "JhonyGoncalves/Vagenis580";
 
         sealed class UpdateInfo { public string Tag, Url, Sha256, Name; }
 
@@ -1580,6 +1587,11 @@ timecycle_quality = low
             ["Desligado"] = "Off",
             ["Ligado (relato de crash)"] = "On (crash report)",
             ["Quando ligado, grava o endereço e a causa exata no vkd3d.log se a placa travar (pode reduzir um pouco o fps)."] = "When on, logs the exact fault address and cause to vkd3d.log on GPU hang (may slightly reduce fps).",
+            ["Compilação de compute shaders (anti-travadas)"] = "Compute shader compilation (anti-stutter)",
+            ["50 ms (padrão, sem travadas)"] = "50 ms (default, no freezes)",
+            ["Completa (esperar)"] = "Full (blocking wait)",
+            ["Limita a espera de compute shaders não-críticos a 50 ms (evita travadas de 4+ s na Polaris; culling continua esperando)."] = "Caps non-critical compute shader waits to 50 ms (avoids 4+ s freezes on Polaris; culling still waits).",
+            ["NAVEGAÇÃO"] = "NAVIGATION",
         };
     }
 

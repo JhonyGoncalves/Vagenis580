@@ -67,7 +67,7 @@ def test_rx580_defaults():
     ini = (ROOT / "options.ini").read_text(encoding="utf-8")
     assert '("VKD3D_DEBUG", "err")' in cs, "VKD3D_DEBUG deve ser 'err' para evitar spam de 20+ MB"
     assert '("DXVK_LOG_LEVEL", "error")' in cs, "DXVK_LOG_LEVEL deve ser 'error'"
-    assert 'const string Repo = "JhonyGoncalves/LMScenova-Larp";' in cs, "Repo do updater incorreto"
+    assert 'const string Repo = "JhonyGoncalves/Vagenis580";' in cs, "Repo do updater incorreto"
     assert 'MeshBankMb = "128"' in cs, "Padrao MeshBankMb deve ser 128 MB (256 MB totais)"
     assert "mesh_bank_mb = 128" in ini, "options.ini deve trazer mesh_bank_mb = 128"
     return "Defaults RX 580 8 GB (VRAM, logs e repo) validados"
