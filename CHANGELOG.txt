@@ -3,7 +3,7 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
-== 1.3.0 (Vagenis580) ==
+== 1.0.0-pre.1 (Vagenis580) ==
 - RX 580 8 GB focus (VRAM & stability):
   - Lowered default mesh emulation buffer from 192 MB to 128 MB per bank
     (256 MB total instead of 384 MB), saving 128 MB of fixed VRAM; now

@@ -3,7 +3,7 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
-== 1.3.0 (Vagenis580) ==
+== 1.0.0-pre.1 (Vagenis580) ==
 - Foco em RX 580 8 GB (VRAM e estabilidade):
   - Redução padrão do buffer de emulação de mesh de 192 MB para 128 MB por
     banco (256 MB totais em vez de 384 MB), economizando 128 MB de VRAM fixa;

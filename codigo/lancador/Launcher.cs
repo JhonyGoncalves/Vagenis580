@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
-[assembly: AssemblyInformationalVersion("1.2.0")]
+[assembly: AssemblyFileVersion("0.9.1.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.1")]
 
 namespace LarpRx580
 {
@@ -1032,8 +1032,7 @@ timecycle_quality = low
             return null;
         }
 
-        /// Versions: the betas (beta1, beta1.2) come before the releases (1.0.0, v1.0.1); within each,
-        /// the numbers in order (beta1.2 > beta1.1, 1.1.0 > 1.0.9). A version in neither form is never newer.
+        /// Versions: betas (beta1) < pre-releases (1.0.0-pre.1 < 1.0.0-rc.1) < releases (1.0.0 < 1.0.1).
         public static bool IsNewer(string tag, string local)
         {
             var a = ParseVersion(tag);
@@ -1045,15 +1044,31 @@ timecycle_quality = low
                 long x = i < a.Item2.Count ? a.Item2[i] : 0, y = i < b.Item2.Count ? b.Item2[i] : 0;
                 if (x != y) return x > y;
             }
-            return false;
+            if (a.Item3 != b.Item3) return a.Item3 > b.Item3;
+            return a.Item4 > b.Item4;
         }
 
-        /// (0 for a beta, 1 for a release, the numbers), or null.
-        static Tuple<int, List<long>> ParseVersion(string v)
+        /// (track: 0=legacy beta, 1=semver; core numbers; preRank: 0=pre, 1=alpha, 2=beta, 3=rc, 9=stable; preNum), or null.
+        static Tuple<int, List<long>, int, long> ParseVersion(string v)
         {
-            var m = Regex.Match(v ?? "", @"^(?:(beta)|v?)(\d{1,9}(?:\.\d{1,9}){0,3})$", RegexOptions.IgnoreCase);
+            var m = Regex.Match(v ?? "", @"^(?:(beta)|v?)(\d{1,9}(?:\.\d{1,9}){0,3})(?:-(pre|alpha|beta|rc)\.?(\d{1,9})?)?$", RegexOptions.IgnoreCase);
             if (!m.Success) return null;
-            return Tuple.Create(m.Groups[1].Success ? 0 : 1, m.Groups[2].Value.Split('.').Select(long.Parse).ToList());
+            int track = m.Groups[1].Success ? 0 : 1;
+            var nums = m.Groups[2].Value.Split('.').Select(long.Parse).ToList();
+            int preRank = 9;
+            long preNum = 0;
+            if (m.Groups[3].Success)
+            {
+                switch (m.Groups[3].Value.ToLowerInvariant())
+                {
+                    case "pre": preRank = 0; break;
+                    case "alpha": preRank = 1; break;
+                    case "beta": preRank = 2; break;
+                    case "rc": preRank = 3; break;
+                }
+                if (m.Groups[4].Success) preNum = long.Parse(m.Groups[4].Value);
+            }
+            return Tuple.Create(track, nums, preRank, preNum);
         }
 
         void ShowUpdate(UpdateInfo info)
