@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.2.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.2")]
+[assembly: AssemblyFileVersion("0.9.3.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.3")]
 
 namespace LarpRx580
 {
@@ -714,6 +714,7 @@ timecycle_quality = low
                 ("LARP_PIPELINE_WAIT_MS", "20"),
                 ("LARP_PIPELINE_DROP_LATE", "1"),
                 ("LARP_AMBIENT", "0.8"),
+                ("LARP_AMBIENT_HOLD", "0.25"),
                 ("LARP_EXPOSURE", "0.5"),
                 // Ray-tracing passes left out leave their images with stale memory: colour specks
                 // and a white screen at the start (2026-12-09). Kept (0); a core without it ignores it.

@@ -114,10 +114,10 @@ index c1583fe..f0d7914 100644
      mut shader: emit::HostShader,
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
 new file mode 100644
-index 0000000..854b854
+index 0000000..9a6beeb
 --- /dev/null
 +++ b/crates/larp-gpu/src/ambient.rs
-@@ -0,0 +1,791 @@
+@@ -0,0 +1,811 @@
 +//! A stand-in for the indirect light the title traces rays for, on a host
 +//! without ray tracing (the RX 580 port).
 +//!
@@ -325,11 +325,17 @@ index 0000000..854b854
 +#endif
 +
 +// The point seen at a texel, in metres from the eye (x right, y up, z away).
++// Vagenis580: scale depth coordinates by actual depth.GetDimensions so half-res
++// reflections and checkerboard resolves sample the true depth texel.
 +float3 seen(int2 p, float2 size) {
-+    float d = depth.Load(int3(clamp(p, int2(0, 0), int2(size) - 1), 0));
++    uint dw, dh;
++    depth.GetDimensions(dw, dh);
++    int2 dp = int2((float2(p) + 0.5) * float2(dw, dh) / max(size, float2(1.0, 1.0)));
++    float d = depth.Load(int3(clamp(dp, int2(0, 0), int2(int(dw) - 1, int(dh) - 1)), 0));
++    d = (isnan(d) || isinf(d)) ? 1e-7 : d;
 +    float z = min(near / max(d, 1e-7), 1000.0);
-+    float2 ndc = (float2(p) + 0.5) / size * 2.0 - 1.0;
-+    return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
++    float2 ndc = (float2(p) + 0.5) / max(size, float2(1.0, 1.0)) * 2.0 - 1.0;
++    return float3(ndc.x * tan_y * size.x / max(size.y, 1.0) * z, -ndc.y * tan_y * z, z);
 +}
 +
 +#ifdef KEEP
@@ -362,11 +368,18 @@ index 0000000..854b854
 +[numthreads(1, 1, 1)]
 +void mean() {
 +    float3 sum = 0;
-+    for (uint i = 0; i < CELLS; i++) sum += cells[i].rgb;
++    for (uint i = 0; i < CELLS; i++) {
++        float3 ci = cells[i].rgb;
++        ci = (any(isnan(ci)) || any(isinf(ci))) ? 0.0 : clamp(ci, 0.0, 20.0);
++        sum += ci;
++    }
 +    float4 was = cells[CELLS];
 +    float3 now = sum / CELLS;
-+    float rate = HOLD > 0.0 && dot(now, LUMA) < dot(was.rgb, LUMA) ? follow * 0.25 : follow;
-+    cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, rate) : now, 1.0);
++    bool was_ok = was.a > 0.0 && !any(isnan(was.rgb)) && !any(isinf(was.rgb));
++    float rate = HOLD > 0.0 && was_ok && dot(now, LUMA) < dot(was.rgb, LUMA) ? follow * 0.25 : follow;
++    float3 out_mean = was_ok ? lerp(was.rgb, now, rate) : now;
++    out_mean = (any(isnan(out_mean)) || any(isinf(out_mean))) ? 0.0 : clamp(out_mean, 0.0, 20.0);
++    cells[CELLS] = float4(out_mean, 1.0);
 +}
 +#endif
 +
@@ -449,8 +462,13 @@ index 0000000..854b854
 +    float cap = air * lerp(dot(room.rgb, LUMA), dot(seen_there, LUMA), far);
 +#endif
 +    float3 c = scattered[at];
++    if (any(isnan(c)) || any(isinf(c))) {
++        scattered[at] = 0.0;
++        return;
++    }
++    c = max(c, 0.0);
 +    float has = dot(c, LUMA);
-+    if (has > cap) scattered[at] = c * (cap / has);
++    if (has > cap && has > 1e-6) scattered[at] = c * (cap / has);
 +}
 +#endif
 +
@@ -622,14 +640,14 @@ index 0000000..854b854
 +    // at dark ground no longer turns the shade black.
 +    if (ambient_floor > 0.0) {
 +        float3 mean = max(cells[CELLS].rgb, 0.0);
-+        mean = (isnan(mean) || isinf(mean)) ? 0.0 : mean;
++        mean = (any(isnan(mean)) || any(isinf(mean))) ? 0.0 : mean;
 +        float3 tint = mean / max(dot(mean, LUMA), 1e-4);
 +        tint = dot(mean, LUMA) > 1e-5 ? clamp(tint, 0.6, 1.6) : float3(1.0, 0.98, 0.94);
 +        found = max(found, tint * ambient_floor * open);
 +    }
-+    found = (isnan(found) || isinf(found)) ? 0.0 : max(found, 0.0);
++    found = (any(isnan(found)) || any(isinf(found))) ? 0.0 : clamp(found, 0.0, 16.0);
 +    float3 was = unpack(light[p]);
-+    was = (isnan(was) || isinf(was)) ? 0.0 : max(was, 0.0);
++    was = (any(isnan(was)) || any(isinf(was))) ? 0.0 : clamp(was, 0.0, 16.0);
 +    // Magenta/violet garbage the probes' memory held (green far under red and
 +    // blue): dropped, as VIctory-Belobug-AMD does (ambient.rs, "Filter magenta
 +    // garbage probes"). Seen on an RTX 5080 as a purple-blue glow on a lit
@@ -663,8 +681,10 @@ index 0000000..854b854
 +    float top = max(dot(found, LUMA) * most, 1e-6);
 +    float has = dot(was, LUMA);
 +    was *= min(1.0, top / max(has, 1e-6));
-+    // Never under `least` times the estimate (1 without rays; the band's with them).
-+    float3 now = max(was, found * least);
++    // Never under `least` times the estimate (1 without rays; the band's with them),
++    // and clamp upper bound to prevent auto-exposure white-screen blowouts on Polaris.
++    float3 now = clamp(max(was, found * least), 0.0, 16.0);
++    now = (any(isnan(now)) || any(isinf(now))) ? 0.0 : now;
 +    light[p] = pack(now);
 +    if (once > 0.0) {
 +        // At the places the next keep reads, the share of the light that is
@@ -4743,6 +4763,30 @@ index 322fcda..423fb92 100644
  [numthreads(32, 1, 1)]
  void main(SPIRV_Cross_Input stage_input)
  {
+diff --git a/shaders/replace/02737aba304c298a.compute.hlsl b/shaders/replace/02737aba304c298a.compute.hlsl
+index a2c55f2..06152ed 100644
+--- a/shaders/replace/02737aba304c298a.compute.hlsl
++++ b/shaders/replace/02737aba304c298a.compute.hlsl
+@@ -46,6 +46,9 @@
+ // Not established: how often the console's cap of 0xfffe node tests is reached for this pass's rays (it would
+ // show as rays counted there and not here).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static bool _3734;
+@@ -404,7 +407,9 @@ void comp_main()
+     heap_RWByteAddressBuffer(_3499).Store<uint>((min(((_3496 < _3495) ? _3482 : _3496), 2147483584u) >> 2u) * 4 + 0, (6.0f < float(_3476)) ? _3475 : 0u);
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
 diff --git a/shaders/replace/07c93bfb77fecebb.compute.hlsl b/shaders/replace/07c93bfb77fecebb.compute.hlsl
 index 13cd4f1..ec259ca 100644
 --- a/shaders/replace/07c93bfb77fecebb.compute.hlsl
@@ -4766,6 +4810,54 @@ index 13cd4f1..ec259ca 100644
  [WaveSize(32)] // the translation's wave size
 +#endif
  [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/0873f80dd84a3c5c.compute.hlsl b/shaders/replace/0873f80dd84a3c5c.compute.hlsl
+index 14c5b9e..e926b5f 100644
+--- a/shaders/replace/0873f80dd84a3c5c.compute.hlsl
++++ b/shaders/replace/0873f80dd84a3c5c.compute.hlsl
+@@ -55,6 +55,9 @@
+ //   one writes, among them v15; the lanes that hit at the first site skip this one
+ //   and read the first site's v15 after it.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1420;
+@@ -611,7 +614,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/08e50a381bf0a55d.compute.hlsl b/shaders/replace/08e50a381bf0a55d.compute.hlsl
+index 89fd798..5ac7c64 100644
+--- a/shaders/replace/08e50a381bf0a55d.compute.hlsl
++++ b/shaders/replace/08e50a381bf0a55d.compute.hlsl
+@@ -83,6 +83,9 @@
+ // - the candidates come in another order than the console's walk visits them: the records the bodies keep
+ //   and site 3's nearest front t depend on that order as the console's own do.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _591;
+@@ -6126,7 +6129,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
  void main(SPIRV_Cross_Input stage_input)
  {
 diff --git a/shaders/replace/0e64f14fae060d04.compute.hlsl b/shaders/replace/0e64f14fae060d04.compute.hlsl
@@ -4793,6 +4885,774 @@ index d82dbad..8833c71 100644
  [numthreads(32, 1, 1)]
  void main(SPIRV_Cross_Input stage_input)
  {
+diff --git a/shaders/replace/0f9382de73901605.compute.hlsl b/shaders/replace/0f9382de73901605.compute.hlsl
+index 7950454..03f0b47 100644
+--- a/shaders/replace/0f9382de73901605.compute.hlsl
++++ b/shaders/replace/0f9382de73901605.compute.hlsl
+@@ -59,6 +59,9 @@
+ // candidate's own conditions were not followed through to rule out. The walk's other registers reach the bodies
+ // only in arms the candidate does not take (the compiled body does not depend on them).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _737;
+@@ -3412,7 +3415,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl b/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
+index 71819d3..5a84ca7 100644
+--- a/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
++++ b/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
+@@ -81,6 +81,9 @@
+ // - the candidates come in another order than the console's walk visits them: the records the bodies keep
+ //   and site 3's nearest front t depend on that order as the console's own do.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _766;
+@@ -6142,7 +6145,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/1250dc0656b3c091.compute.hlsl b/shaders/replace/1250dc0656b3c091.compute.hlsl
+index 6c99f6b..0dc3651 100644
+--- a/shaders/replace/1250dc0656b3c091.compute.hlsl
++++ b/shaders/replace/1250dc0656b3c091.compute.hlsl
+@@ -111,6 +111,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1127;
+@@ -38864,7 +38867,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/136986812880cead.compute.hlsl b/shaders/replace/136986812880cead.compute.hlsl
+index 9e4bbf2..a83fb31 100644
+--- a/shaders/replace/136986812880cead.compute.hlsl
++++ b/shaders/replace/136986812880cead.compute.hlsl
+@@ -102,6 +102,9 @@
+ //
+ // Names are from what the console code does with each value; what the title calls them is not known.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ cbuffer UserData : register(b0, space0) { uint4 ud[2]; };
+@@ -281,7 +284,9 @@ void light(Cbv e, Buffer<float4> colours, uint i, float3 q, inout float3 s)
+ 
+ // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
+ // (an AMD card would otherwise be free to run it in waves of 64).
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(uint3 gid : SV_GroupID, uint lane : SV_GroupIndex)
+ {
+diff --git a/shaders/replace/17829ac71aab4e8d.compute.hlsl b/shaders/replace/17829ac71aab4e8d.compute.hlsl
+index 3e5b002..4591258 100644
+--- a/shaders/replace/17829ac71aab4e8d.compute.hlsl
++++ b/shaders/replace/17829ac71aab4e8d.compute.hlsl
+@@ -29,6 +29,9 @@
+ //   read and wrote, are not bound or declared.
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _11989;
+@@ -2353,7 +2356,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/221925bf9ed4e06e.compute.hlsl b/shaders/replace/221925bf9ed4e06e.compute.hlsl
+index 1be8873..38a6c80 100644
+--- a/shaders/replace/221925bf9ed4e06e.compute.hlsl
++++ b/shaders/replace/221925bf9ed4e06e.compute.hlsl
+@@ -81,6 +81,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _345;
+@@ -21899,7 +21902,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/22f3f0f74693bff9.compute.hlsl b/shaders/replace/22f3f0f74693bff9.compute.hlsl
+index b8b2b93..c0f72fd 100644
+--- a/shaders/replace/22f3f0f74693bff9.compute.hlsl
++++ b/shaders/replace/22f3f0f74693bff9.compute.hlsl
+@@ -81,6 +81,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _348;
+@@ -16815,7 +16818,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/2561af9577c47289.compute.hlsl b/shaders/replace/2561af9577c47289.compute.hlsl
+index 3116b23..4a58435 100644
+--- a/shaders/replace/2561af9577c47289.compute.hlsl
++++ b/shaders/replace/2561af9577c47289.compute.hlsl
+@@ -99,6 +99,9 @@
+ // - the host's two waves are threads 0-31 and 32-63, in order: what the meetings' dwords and the first lane
+ //   at 0x3818 rest on, as do the quads of the samples and quad reads.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _151;
+@@ -10028,7 +10031,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/306e8053bb5c7b83.compute.hlsl b/shaders/replace/306e8053bb5c7b83.compute.hlsl
+index c783edc..0621895 100644
+--- a/shaders/replace/306e8053bb5c7b83.compute.hlsl
++++ b/shaders/replace/306e8053bb5c7b83.compute.hlsl
+@@ -83,6 +83,9 @@
+ // - What the record's bits (0x1000, 0x800, 0x3c000, 0x20000, bit 9) and the outputs mean to the code after X.
+ // - Which scenes the three views are: the views file places them; what the title builds there is not read here.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _595;
+@@ -4014,7 +4017,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/32ed072b9f845048.compute.hlsl b/shaders/replace/32ed072b9f845048.compute.hlsl
+index c773597..9283be9 100644
+--- a/shaders/replace/32ed072b9f845048.compute.hlsl
++++ b/shaders/replace/32ed072b9f845048.compute.hlsl
+@@ -34,6 +34,9 @@
+ //   v4 to t. v14 counts iterations from 0 (0x180, 0x894); the code after X takes
+ //   a count past 0xfffe as a hit.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ ByteAddressBuffer table_lists : register(t252, space1);
+@@ -149,7 +152,9 @@ void comp_main()
+     heap_RWByteAddressBuffer(_283).Store<uint>((min(((_280 < _279) ? _265 : _280), 2147483584u) >> 2u) * 4 + 0, _264);
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/3592426e3e9142d8.compute.hlsl b/shaders/replace/3592426e3e9142d8.compute.hlsl
+index b7dc69e..da67693 100644
+--- a/shaders/replace/3592426e3e9142d8.compute.hlsl
++++ b/shaders/replace/3592426e3e9142d8.compute.hlsl
+@@ -196,6 +196,9 @@
+ //   pointer v33. The body reads the candidate instance's +52, +60 and +48 and its triangle's
+ //   +48.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _571;
+@@ -9046,7 +9049,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl b/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl
+index 26f7fa3..01a9042 100644
+--- a/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl
++++ b/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl
+@@ -149,6 +149,9 @@
+ //   instance's +52, +60 and +48 and its triangle's +48; nothing after X reads
+ //   structure memory.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _291;
+@@ -3138,7 +3141,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/381ef16494cc782d.compute.hlsl b/shaders/replace/381ef16494cc782d.compute.hlsl
+index c35df62..126f2b0 100644
+--- a/shaders/replace/381ef16494cc782d.compute.hlsl
++++ b/shaders/replace/381ef16494cc782d.compute.hlsl
+@@ -122,6 +122,9 @@
+ //   component of the normal on the paths where the position reads are not taken (with no copy); what the
+ //   console leaves in it there is not read.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _768;
+@@ -11928,7 +11931,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/3adb6fc86da11a5b.compute.hlsl b/shaders/replace/3adb6fc86da11a5b.compute.hlsl
+index 3406628..532d9e3 100644
+--- a/shaders/replace/3adb6fc86da11a5b.compute.hlsl
++++ b/shaders/replace/3adb6fc86da11a5b.compute.hlsl
+@@ -68,6 +68,9 @@
+ // - What the table bin's bits (0x1000, 0x800, 0x3c000, 9) and the outputs mean to the code after X.
+ // - Which scene the two views are: the views file places them; what the title builds there is not read here.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _592;
+@@ -2818,7 +2821,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/3d121c93c7f9a057.compute.hlsl b/shaders/replace/3d121c93c7f9a057.compute.hlsl
+index 8524cf4..8823067 100644
+--- a/shaders/replace/3d121c93c7f9a057.compute.hlsl
++++ b/shaders/replace/3d121c93c7f9a057.compute.hlsl
+@@ -89,6 +89,9 @@
+ //   hit kind and barycentrics [I: the hit's alpha material for the cell].
+ // - Site 2: whether a triangle was committed and its t; no structure memory is read.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _400;
+@@ -1624,7 +1627,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/41d9434155880e8a.compute.hlsl b/shaders/replace/41d9434155880e8a.compute.hlsl
+index a3265ee..ffbae51 100644
+--- a/shaders/replace/41d9434155880e8a.compute.hlsl
++++ b/shaders/replace/41d9434155880e8a.compute.hlsl
+@@ -147,6 +147,9 @@
+ // - the vertex order: that the copy's vertex s is the console's slot s (order byte 9), as in
+ //   6d7fe7745ab9c6d8, so the normal's sign and the facing test match the console's.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _591;
+@@ -8614,7 +8617,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/43ce3255529b200a.compute.hlsl b/shaders/replace/43ce3255529b200a.compute.hlsl
+index 7efa30a..faffbcc 100644
+--- a/shaders/replace/43ce3255529b200a.compute.hlsl
++++ b/shaders/replace/43ce3255529b200a.compute.hlsl
+@@ -87,6 +87,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _915;
+@@ -15556,7 +15559,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/47c46db387f30d7e.compute.hlsl b/shaders/replace/47c46db387f30d7e.compute.hlsl
+index e1e50d5..73d5707 100644
+--- a/shaders/replace/47c46db387f30d7e.compute.hlsl
++++ b/shaders/replace/47c46db387f30d7e.compute.hlsl
+@@ -58,6 +58,9 @@
+ // Not established: the value of the title's cap (a run-time constant) and so how many rays the console writes as
+ // capped; what the deferred gather does with a sentinel record.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _192;
+@@ -1948,7 +1951,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/4e816e1ef600ddcf.compute.hlsl b/shaders/replace/4e816e1ef600ddcf.compute.hlsl
+index 00c0c6d..cc6bf8a 100644
+--- a/shaders/replace/4e816e1ef600ddcf.compute.hlsl
++++ b/shaders/replace/4e816e1ef600ddcf.compute.hlsl
+@@ -50,6 +50,9 @@
+ // register's value in the lanes outside the console's exec there, past the group-shared array (in the
+ // translation as here); only lane 0's code uses what it reads.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1338;
+@@ -2194,7 +2197,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/51ada146938b49a2.compute.hlsl b/shaders/replace/51ada146938b49a2.compute.hlsl
+index a782d78..49e6902 100644
+--- a/shaders/replace/51ada146938b49a2.compute.hlsl
++++ b/shaders/replace/51ada146938b49a2.compute.hlsl
+@@ -65,6 +65,9 @@
+ // The committed pointer only: `v_and_b32 4, vP` and `!= 0` into 0 none / 1 triangle / 2 other, tested against 0
+ // (site 1's also `v_cmpx_eq_u32 0, v14` at 0x121c). No instance, t, barycentric or field read.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1431;
+@@ -628,7 +631,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/534b3645dd344ab2.compute.hlsl b/shaders/replace/534b3645dd344ab2.compute.hlsl
+index 214cd15..a30f059 100644
+--- a/shaders/replace/534b3645dd344ab2.compute.hlsl
++++ b/shaders/replace/534b3645dd344ab2.compute.hlsl
+@@ -87,6 +87,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1117;
+@@ -24370,7 +24373,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/559d9f0184e15fe3.compute.hlsl b/shaders/replace/559d9f0184e15fe3.compute.hlsl
+index fd22652..c6789e6 100644
+--- a/shaders/replace/559d9f0184e15fe3.compute.hlsl
++++ b/shaders/replace/559d9f0184e15fe3.compute.hlsl
+@@ -13,6 +13,9 @@
+ // - group-shared bytes 2036-2051, which only the walk wrote, are set at the start.
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static int _6435;
+@@ -2278,7 +2281,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/5f13c9550dc4ab39.compute.hlsl b/shaders/replace/5f13c9550dc4ab39.compute.hlsl
+index feb3c09..551c269 100644
+--- a/shaders/replace/5f13c9550dc4ab39.compute.hlsl
++++ b/shaders/replace/5f13c9550dc4ab39.compute.hlsl
+@@ -54,6 +54,9 @@
+ // v2..v5 = 0.5 where v10 == 0, else 0 (0xadc-0xaf0); stored to slot 1 +0xc0 at probe + row · v1 (0xb04). Nothing else
+ // of W is read.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _160;
+@@ -211,7 +214,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/645f920002a6a43f.compute.hlsl b/shaders/replace/645f920002a6a43f.compute.hlsl
+index 1d7906d..09c9c30 100644
+--- a/shaders/replace/645f920002a6a43f.compute.hlsl
++++ b/shaders/replace/645f920002a6a43f.compute.hlsl
+@@ -56,6 +56,9 @@
+ // Not established: the value of the title's cap (a run-time constant) and so how many rays the console writes as
+ // capped; what the deferred gather does with a sentinel record.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _192;
+@@ -1930,7 +1933,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/6871d6e4b3ac9a10.compute.hlsl b/shaders/replace/6871d6e4b3ac9a10.compute.hlsl
+index 2175375..fe547ac 100644
+--- a/shaders/replace/6871d6e4b3ac9a10.compute.hlsl
++++ b/shaders/replace/6871d6e4b3ac9a10.compute.hlsl
+@@ -113,6 +113,9 @@
+ // - The LDS words where thread (0, 0) is not a lane of a copy: by_hash's values (above), not what the unpatched
+ //   console code reads.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ #define P precise
+@@ -2606,7 +2609,9 @@ void run_copy(bool inc, uint lx, uint ly)
+ 
+ // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
+ // (an AMD card would otherwise be free to run it in waves of 64).
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(uint3 gid : SV_GroupID, uint idx : SV_GroupIndex)
+ {
+diff --git a/shaders/replace/693d1d787d4a22eb.compute.hlsl b/shaders/replace/693d1d787d4a22eb.compute.hlsl
+index 58ea60e..a0d6a15 100644
+--- a/shaders/replace/693d1d787d4a22eb.compute.hlsl
++++ b/shaders/replace/693d1d787d4a22eb.compute.hlsl
+@@ -93,6 +93,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _352;
+@@ -23015,7 +23018,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl b/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
+index 1f4d522..dd23fe5 100644
+--- a/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
++++ b/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
+@@ -118,6 +118,9 @@
+ //   dword at +12 of the buffer that descriptor names (0x1794, no per-lane address; 0x17A0-0x17B4), are
+ //   the same in every lane once that descriptor is.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _31330;
+@@ -12066,7 +12069,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/7ec122fc9eedf367.compute.hlsl b/shaders/replace/7ec122fc9eedf367.compute.hlsl
+index 7c2bd85..8cf85a1 100644
+--- a/shaders/replace/7ec122fc9eedf367.compute.hlsl
++++ b/shaders/replace/7ec122fc9eedf367.compute.hlsl
+@@ -93,6 +93,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _348;
+@@ -28370,7 +28373,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/813783478ebb80e6.compute.hlsl b/shaders/replace/813783478ebb80e6.compute.hlsl
+index d42d639..accc62f 100644
+--- a/shaders/replace/813783478ebb80e6.compute.hlsl
++++ b/shaders/replace/813783478ebb80e6.compute.hlsl
+@@ -87,6 +87,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1122;
+@@ -25279,7 +25282,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/881646f629ed5b13.compute.hlsl b/shaders/replace/881646f629ed5b13.compute.hlsl
+index 051c2bc..72e01b1 100644
+--- a/shaders/replace/881646f629ed5b13.compute.hlsl
++++ b/shaders/replace/881646f629ed5b13.compute.hlsl
+@@ -79,6 +79,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _914;
+@@ -11103,7 +11106,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/8e5d070d8d4793ea.compute.hlsl b/shaders/replace/8e5d070d8d4793ea.compute.hlsl
+index 9336722..b2364bd 100644
+--- a/shaders/replace/8e5d070d8d4793ea.compute.hlsl
++++ b/shaders/replace/8e5d070d8d4793ea.compute.hlsl
+@@ -128,6 +128,9 @@
+ //   the finite test before site 3 or 5, where the console's register holds what the walk left in it; that
+ //   this changes nothing those lanes write is not read.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _593;
+@@ -11876,7 +11879,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/926c46bab3b86bd6.compute.hlsl b/shaders/replace/926c46bab3b86bd6.compute.hlsl
+index 8d6039a..618f03e 100644
+--- a/shaders/replace/926c46bab3b86bd6.compute.hlsl
++++ b/shaders/replace/926c46bab3b86bd6.compute.hlsl
+@@ -100,6 +100,9 @@
+ // - The order of the wave sums: the console adds by DPP rows, here each host wave adds its 32 lanes and
+ //   then the two are added (the translation's order).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ #define P precise
+@@ -2274,7 +2277,9 @@ void run_copy(bool inc, uint lx, uint ly)
+ 
+ // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
+ // (an AMD card would otherwise be free to run it in waves of 64).
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(uint3 gid : SV_GroupID, uint idx : SV_GroupIndex)
+ {
 diff --git a/shaders/replace/96ccb14ef981fd85.compute.hlsl b/shaders/replace/96ccb14ef981fd85.compute.hlsl
 index aecc3b4..4f42cf6 100644
 --- a/shaders/replace/96ccb14ef981fd85.compute.hlsl
@@ -4818,6 +5678,582 @@ index aecc3b4..4f42cf6 100644
  [numthreads(32, 1, 1)]
  void main(SPIRV_Cross_Input stage_input)
  {
+diff --git a/shaders/replace/9701445db7a7e2f9.compute.hlsl b/shaders/replace/9701445db7a7e2f9.compute.hlsl
+index 34cb33a..36a8633 100644
+--- a/shaders/replace/9701445db7a7e2f9.compute.hlsl
++++ b/shaders/replace/9701445db7a7e2f9.compute.hlsl
+@@ -77,6 +77,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _189;
+@@ -8673,7 +8676,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/9ac4b1d124bf5473.compute.hlsl b/shaders/replace/9ac4b1d124bf5473.compute.hlsl
+index 83eaac8..ef2438b 100644
+--- a/shaders/replace/9ac4b1d124bf5473.compute.hlsl
++++ b/shaders/replace/9ac4b1d124bf5473.compute.hlsl
+@@ -203,6 +203,9 @@
+ // - As f22a's: the resources' register numbers, the record bits' meaning, which scenes T5 +0x60 and +0xc0 are, and
+ //   whether the order-dependent accumulator values (ties, v19's bit 31) differ visibly under a host traversal.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _583;
+@@ -2858,7 +2861,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/9ad3577822ed8af2.compute.hlsl b/shaders/replace/9ad3577822ed8af2.compute.hlsl
+index d80fbcd..a3d4f8a 100644
+--- a/shaders/replace/9ad3577822ed8af2.compute.hlsl
++++ b/shaders/replace/9ad3577822ed8af2.compute.hlsl
+@@ -81,6 +81,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _189;
+@@ -10286,7 +10289,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/a10179ab7eda0dc3.compute.hlsl b/shaders/replace/a10179ab7eda0dc3.compute.hlsl
+index 39ae5ce..0e82889 100644
+--- a/shaders/replace/a10179ab7eda0dc3.compute.hlsl
++++ b/shaders/replace/a10179ab7eda0dc3.compute.hlsl
+@@ -121,6 +121,9 @@
+ // - The LDS words where thread (0, 0) is not a lane of a copy: by_hash's values (above), not what the unpatched
+ //   console code reads.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ #define P precise
+@@ -2597,7 +2600,9 @@ void run_copy(bool inc, uint lx, uint ly)
+ 
+ // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
+ // (an AMD card would otherwise be free to run it in waves of 64).
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(uint3 gid : SV_GroupID, uint idx : SV_GroupIndex)
+ {
+diff --git a/shaders/replace/a1b20bc47e3c9597.compute.hlsl b/shaders/replace/a1b20bc47e3c9597.compute.hlsl
+index 3630d13..848f260 100644
+--- a/shaders/replace/a1b20bc47e3c9597.compute.hlsl
++++ b/shaders/replace/a1b20bc47e3c9597.compute.hlsl
+@@ -26,6 +26,9 @@
+ //   stack are not declared.
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static bool _16615;
+@@ -1949,7 +1952,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/a41f0b553a07e79d.compute.hlsl b/shaders/replace/a41f0b553a07e79d.compute.hlsl
+index 654a0ff..dc294b2 100644
+--- a/shaders/replace/a41f0b553a07e79d.compute.hlsl
++++ b/shaders/replace/a41f0b553a07e79d.compute.hlsl
+@@ -87,6 +87,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _349;
+@@ -26884,7 +26887,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/a74a0746279f960d.compute.hlsl b/shaders/replace/a74a0746279f960d.compute.hlsl
+index e37390f..8469a20 100644
+--- a/shaders/replace/a74a0746279f960d.compute.hlsl
++++ b/shaders/replace/a74a0746279f960d.compute.hlsl
+@@ -112,6 +112,9 @@
+ //   barycentrics [I: the hit's material and surface point for the probe's gather].
+ // - Site 3: only whether a triangle was committed and its t, with the front-face t the body kept.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _491;
+@@ -3843,7 +3846,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/a96bb7e19625fc8d.compute.hlsl b/shaders/replace/a96bb7e19625fc8d.compute.hlsl
+index 4714312..035b850 100644
+--- a/shaders/replace/a96bb7e19625fc8d.compute.hlsl
++++ b/shaders/replace/a96bb7e19625fc8d.compute.hlsl
+@@ -79,6 +79,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _186;
+@@ -12739,7 +12742,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/aeb93e0888250bd3.compute.hlsl b/shaders/replace/aeb93e0888250bd3.compute.hlsl
+index 3b72aa1..d4f2099 100644
+--- a/shaders/replace/aeb93e0888250bd3.compute.hlsl
++++ b/shaders/replace/aeb93e0888250bd3.compute.hlsl
+@@ -108,6 +108,9 @@
+ //   +56, with the hit kind and barycentrics [I: the hit's material and point for the gather].
+ // - Site 3: whether a triangle was committed, its t and the front-face t the body kept.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _564;
+@@ -4554,7 +4557,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/afeea48bbb9913ad.compute.hlsl b/shaders/replace/afeea48bbb9913ad.compute.hlsl
+index 423f186..4925aba 100644
+--- a/shaders/replace/afeea48bbb9913ad.compute.hlsl
++++ b/shaders/replace/afeea48bbb9913ad.compute.hlsl
+@@ -30,6 +30,9 @@
+ //   group-shared stack is gone.
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _15107;
+@@ -2608,7 +2611,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/b0f711280e298008.compute.hlsl b/shaders/replace/b0f711280e298008.compute.hlsl
+index 1135ebe..a57ca0a 100644
+--- a/shaders/replace/b0f711280e298008.compute.hlsl
++++ b/shaders/replace/b0f711280e298008.compute.hlsl
+@@ -75,6 +75,9 @@
+ // Not established: the meaning of v33 (which lanes cull non-opaque triangles) and of the light-record tests before
+ // site 3; how often the console's cap is reached for these rays.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _743;
+@@ -2617,7 +2620,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/b1e1f8b58b12a8bb.compute.hlsl b/shaders/replace/b1e1f8b58b12a8bb.compute.hlsl
+index 57e8bb7..8860c9c 100644
+--- a/shaders/replace/b1e1f8b58b12a8bb.compute.hlsl
++++ b/shaders/replace/b1e1f8b58b12a8bb.compute.hlsl
+@@ -79,6 +79,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _920;
+@@ -11806,7 +11809,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/b1eb5db361c10621.compute.hlsl b/shaders/replace/b1eb5db361c10621.compute.hlsl
+index 8d656f1..348e5a1 100644
+--- a/shaders/replace/b1eb5db361c10621.compute.hlsl
++++ b/shaders/replace/b1eb5db361c10621.compute.hlsl
+@@ -95,6 +95,9 @@
+ //   is no float of the program's (0x640-0x644), which the host adds with its own denormal handling;
+ // - the 4 x F32 type of each typed view and the raw view of the tile records are the translation's.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _167;
+@@ -1559,7 +1562,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/b58eb3ca6ee46427.compute.hlsl b/shaders/replace/b58eb3ca6ee46427.compute.hlsl
+index 2f3ba04..a5cd4ee 100644
+--- a/shaders/replace/b58eb3ca6ee46427.compute.hlsl
++++ b/shaders/replace/b58eb3ca6ee46427.compute.hlsl
+@@ -184,6 +184,9 @@
+ //   The candidate: t v47, hit kind v57, triangle pointer v33, instance pointer v34. The body
+ //   reads the candidate instance's +52, +60 and +48 and its triangle's +48.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _491;
+@@ -8192,7 +8195,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/b8f3f7979d6bbc50.compute.hlsl b/shaders/replace/b8f3f7979d6bbc50.compute.hlsl
+index 0c222f0..a69ef30 100644
+--- a/shaders/replace/b8f3f7979d6bbc50.compute.hlsl
++++ b/shaders/replace/b8f3f7979d6bbc50.compute.hlsl
+@@ -103,6 +103,9 @@
+ //   the console descriptors').
+ // - The bounds kept above, for want of a bound in the listing.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ cbuffer UserData : register(b0, space0) { uint4 ud[2]; };   // ud[1].x table 0 (dword 4), .y table 1 (dword 5), .z Other(260)
+@@ -140,7 +143,9 @@ void divide(uint n, uint d, out uint q, out uint r)
+ }
+ 
+ [numthreads(1024, 1, 1)]
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ void main(uint3 group_id : SV_GroupID)
+ {
+     uint4 u = ud[1u];
+diff --git a/shaders/replace/be1e7049f0bd75d0.compute.hlsl b/shaders/replace/be1e7049f0bd75d0.compute.hlsl
+index fb29857..a6b912b 100644
+--- a/shaders/replace/be1e7049f0bd75d0.compute.hlsl
++++ b/shaders/replace/be1e7049f0bd75d0.compute.hlsl
+@@ -55,6 +55,9 @@
+ // Not established: the value of the title's cap, and so whether any ray of this pass reached it; what the
+ // program that reads the records does with the cap's geometry 0x3ff.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _203;
+@@ -1932,7 +1935,9 @@ void comp_main()
+     // (the meeting after the walk's region goes with the walk's stack)
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/be59cd593738e557.compute.hlsl b/shaders/replace/be59cd593738e557.compute.hlsl
+index 4a5c15b..57c7fa3 100644
+--- a/shaders/replace/be59cd593738e557.compute.hlsl
++++ b/shaders/replace/be59cd593738e557.compute.hlsl
+@@ -128,6 +128,9 @@
+ // - Then (0x2ad4-0x2ae8) v17 = -1.0 where the index is 0x3ff or v21 == -1, else v20; a hit with v17 > 0 is projected
+ //   to the screen and an image read there (0x2af8 onward) [I: screen-space colour of the reflected point].
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _158;
+@@ -1811,7 +1814,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/c07823591d4c66c0.compute.hlsl b/shaders/replace/c07823591d4c66c0.compute.hlsl
+index 422e8b7..ab30627 100644
+--- a/shaders/replace/c07823591d4c66c0.compute.hlsl
++++ b/shaders/replace/c07823591d4c66c0.compute.hlsl
+@@ -97,6 +97,9 @@
+ //   is no float of the program's (0x650), which the host adds with its own denormal handling;
+ // - the 4 x F32 type of each typed view and the raw view of the tile records are the translation's.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _170;
+@@ -1563,7 +1566,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/c2d3fdeffa839418.compute.hlsl b/shaders/replace/c2d3fdeffa839418.compute.hlsl
+index b504412..8cfdabc 100644
+--- a/shaders/replace/c2d3fdeffa839418.compute.hlsl
++++ b/shaders/replace/c2d3fdeffa839418.compute.hlsl
+@@ -87,6 +87,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _186;
+@@ -16520,7 +16523,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/c44697c4f620d86e.compute.hlsl b/shaders/replace/c44697c4f620d86e.compute.hlsl
+index bfcbd91..2196e04 100644
+--- a/shaders/replace/c44697c4f620d86e.compute.hlsl
++++ b/shaders/replace/c44697c4f620d86e.compute.hlsl
+@@ -52,6 +52,9 @@
+ // Not established: the value of the title's cap, and so whether any ray of this pass reached it; what the
+ // program that reads the records does with the cap's geometry 0x3ff.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _203;
+@@ -1929,7 +1932,9 @@ void comp_main()
+     // (the meeting after the walk's region goes with the walk's stack)
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/ca91c1392fd098a4.compute.hlsl b/shaders/replace/ca91c1392fd098a4.compute.hlsl
+index fda88ab..a560618 100644
+--- a/shaders/replace/ca91c1392fd098a4.compute.hlsl
++++ b/shaders/replace/ca91c1392fd098a4.compute.hlsl
+@@ -72,6 +72,9 @@
+ // candidate's own conditions were not followed through to rule out. The walk's other registers reach the bodies
+ // only in arms the candidate does not take (the compiled body does not depend on them).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _738;
+@@ -5237,7 +5240,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/caf96a3229145fa6.compute.hlsl b/shaders/replace/caf96a3229145fa6.compute.hlsl
+index 8aa0547..68d8fcb 100644
+--- a/shaders/replace/caf96a3229145fa6.compute.hlsl
++++ b/shaders/replace/caf96a3229145fa6.compute.hlsl
+@@ -34,6 +34,9 @@
+ //   (4096 passes, which ended the program before its barriers).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static bool _10055;
+@@ -4933,7 +4936,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/d50c03da6d935d87.compute.hlsl b/shaders/replace/d50c03da6d935d87.compute.hlsl
+index 234dbe3..a71c29c 100644
+--- a/shaders/replace/d50c03da6d935d87.compute.hlsl
++++ b/shaders/replace/d50c03da6d935d87.compute.hlsl
+@@ -81,6 +81,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _189;
+@@ -13736,7 +13739,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/d5f6125b52723fc9.compute.hlsl b/shaders/replace/d5f6125b52723fc9.compute.hlsl
+index 184602e..63faec0 100644
+--- a/shaders/replace/d5f6125b52723fc9.compute.hlsl
++++ b/shaders/replace/d5f6125b52723fc9.compute.hlsl
+@@ -71,6 +71,9 @@
+ // candidate's own conditions were not followed through to rule out. The walk's other registers reach the bodies
+ // only in arms the candidate does not take (the compiled body does not depend on them).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _738;
+@@ -5236,7 +5239,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
 diff --git a/shaders/replace/dbdbf36298727135.compute.hlsl b/shaders/replace/dbdbf36298727135.compute.hlsl
 index 7cfd5ef..6a7258d 100644
 --- a/shaders/replace/dbdbf36298727135.compute.hlsl
@@ -4834,6 +6270,198 @@ index 7cfd5ef..6a7258d 100644
  
  static uint _141;
 @@ -8477,7 +8481,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/e8c962358d862e3f.compute.hlsl b/shaders/replace/e8c962358d862e3f.compute.hlsl
+index 2f90c02..5385fa0 100644
+--- a/shaders/replace/e8c962358d862e3f.compute.hlsl
++++ b/shaders/replace/e8c962358d862e3f.compute.hlsl
+@@ -46,6 +46,9 @@
+ // their sites only where another term decides the result (0x35B4-0x35DC, 0x598C-0x59B8) or after
+ // they are rewritten (v24 = 0 at 0x48D8).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static bool _19651;
+@@ -2131,7 +2134,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/e9c39e7efe3c508d.compute.hlsl b/shaders/replace/e9c39e7efe3c508d.compute.hlsl
+index 53a81ef..1c15d33 100644
+--- a/shaders/replace/e9c39e7efe3c508d.compute.hlsl
++++ b/shaders/replace/e9c39e7efe3c508d.compute.hlsl
+@@ -87,6 +87,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _917;
+@@ -14810,7 +14813,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/f22a76fcb967ee59.compute.hlsl b/shaders/replace/f22a76fcb967ee59.compute.hlsl
+index 316ba0e..2b1e5b1 100644
+--- a/shaders/replace/f22a76fcb967ee59.compute.hlsl
++++ b/shaders/replace/f22a76fcb967ee59.compute.hlsl
+@@ -176,6 +176,9 @@
+ //   Committed: triangle pointer v33, t max v28, cap flag v51. The candidate: t v48, the
+ //   kind v52, the bit v54 (0), triangle pointer v31.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _587;
+@@ -4070,7 +4073,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/f607780aa8e502d0.compute.hlsl b/shaders/replace/f607780aa8e502d0.compute.hlsl
+index 2a21ada..225af7e 100644
+--- a/shaders/replace/f607780aa8e502d0.compute.hlsl
++++ b/shaders/replace/f607780aa8e502d0.compute.hlsl
+@@ -40,6 +40,9 @@
+ //   positive denominator, a front face, is rejected: cull front faces. Force opaque,
+ //   first hit and t min 0 as the near walk.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _162;
+@@ -285,7 +288,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/f656e96a62bb116b.compute.hlsl b/shaders/replace/f656e96a62bb116b.compute.hlsl
+index 544be6e..deccdae 100644
+--- a/shaders/replace/f656e96a62bb116b.compute.hlsl
++++ b/shaders/replace/f656e96a62bb116b.compute.hlsl
+@@ -77,6 +77,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _189;
+@@ -12074,7 +12077,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/f76abe011ea678b3.compute.hlsl b/shaders/replace/f76abe011ea678b3.compute.hlsl
+index d9549da..c0078cf 100644
+--- a/shaders/replace/f76abe011ea678b3.compute.hlsl
++++ b/shaders/replace/f76abe011ea678b3.compute.hlsl
+@@ -58,6 +58,9 @@
+ // candidate's own conditions were not followed through to rule out. The walk's other registers reach the bodies
+ // only in arms the candidate does not take (the compiled body does not depend on them).
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _737;
+@@ -3411,7 +3414,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(64, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/fb515ca95d694c18.compute.hlsl b/shaders/replace/fb515ca95d694c18.compute.hlsl
+index 4c60e12..39eba93 100644
+--- a/shaders/replace/fb515ca95d694c18.compute.hlsl
++++ b/shaders/replace/fb515ca95d694c18.compute.hlsl
+@@ -111,6 +111,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _1126;
+@@ -37475,7 +37478,9 @@ void comp_main()
+     }
+ }
+ 
++#ifndef LARP_WAVE32_ANY_WAVE
+ [WaveSize(32)]
++#endif
+ [numthreads(32, 1, 1)]
+ void main(SPIRV_Cross_Input stage_input)
+ {
+diff --git a/shaders/replace/ffd9788ba9fec033.compute.hlsl b/shaders/replace/ffd9788ba9fec033.compute.hlsl
+index 30746d8..cdad185 100644
+--- a/shaders/replace/ffd9788ba9fec033.compute.hlsl
++++ b/shaders/replace/ffd9788ba9fec033.compute.hlsl
+@@ -111,6 +111,9 @@
+ //   after a far site reads past the record R[contribution + geometry] (the readers' [I]).
+ // The rest is the translation as it came: every name is a number of the decompile.
+ 
++#ifdef LARP_WAVE32_ANY_WAVE
++#include "wave32_on_64.hlsli"
++#endif
+ #include "view_heap_layout.hlsli"
+ 
+ static uint _354;
+@@ -40316,7 +40319,9 @@ void comp_main()
      }
  }
  

@@ -3,6 +3,20 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.3 (Vagenis580 — Phase B: Graphical Fidelity & Lighting) ==
+- Eliminated 100% of WaveSize(32) validation errors on RX 580 (Polaris wave64):
+  - Guarded 67 replacement compute shaders (*.compute.hlsl) with
+    LARP_WAVE32_ANY_WAVE + wave32_on_64.hlsli and rebuilt with dxc.
+- Lighting & artifact fixes in ambient.rs:
+  - Scaled depth coordinates via depth.GetDimensions(dw, dh) in seen()
+    (fixes shifted/ghosted lighting on half-res reflections and CB resolves).
+  - Full NaN/Inf sanitization in mean() (prevents a single NaN cell from
+    poisoning room lighting permanently).
+  - NaN/Inf sanitization in clear_air() (eliminates white/black/neon blocks
+    in 3D volumetric air fog).
+  - Upper safety clamp (0..16) in raise() against auto-exposure white-screen
+    blowouts, plus LARP_AMBIENT_HOLD=0.25 in launcher for smooth indoor light.
+
 == 1.0.0-pre.2 (Vagenis580 — Phase A: v1.3.1 Base + VRAM) ==
 - Rebased core (Scenova-Larp.exe + shader-replace) from v1.2.4 to
   larpcity/larp release/amd-v1.3.1 (commit 87f901788e88):
