@@ -17,9 +17,9 @@ version's part right after an update.
   - Ported `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling +
     `rcp`/`rsqrt`), lifting Polaris SIMD utilization from 25% to 100% and
     eliminating ~33M uncached VRAM reads/frame in `ambient::gather`.
-  - Replaced global UAV barriers in `ambient.rs` with targeted `uav_barrier_for`.
-  - Enabled `LARP_RT_SKIP_DEAD=1` in the launcher to skip dead BVH-only passes
-    (`CSGenerateHairVB`, `CS_ScreenProbes_TraceRays_BVH`) on non-RT GPUs.
+  - Replaced global UAV barriers in `ambient.rs` with targeted `uav_barrier_for`
+    (`LARP_RT_SKIP_DEAD` kept at `0` after live RX 580 testing confirmed
+    skipping `CS_ScreenProbes_TraceRays_BVH` causes a white screen).
 
 == 1.0.0-pre.7 (Vagenis580 — Phase F: Indoor Sky-Reflection & Specular Gloss Fix) ==
 - Fixed sky-poisoned specular/reflections in interiors on non-RT GPUs (`LARP_FLOOR_GLOSS_FIX`, default ON):

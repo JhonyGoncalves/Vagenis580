@@ -43,7 +43,7 @@
 7. **Phase G (`v1.0.0-pre.8`) — Smooth SSAO Shadows, Night Green-Speckle Fix & RX 580 FPS Package:**
    - **Full `floor_gloss_fix` activation:** kept `CS_TemporalResolve2_Opaque_FrameStatistics` active in `pipeline.rs` and accepted DXGI format `22` stencil in `draw.rs`, plus extended `is_garbage()` to scrub neon-green edge speckles on glossy surfaces at night.
    - **Cleaner, flicker-free crease AO (`ambient.rs`):** clamped max radius from `128 px` to `40 px`, default `0.55, 0.35`, 4×4 Bayer ordered dither, and `0.38` floor.
-   - **Polaris FPS package:** `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling + `rcp`/`rsqrt`, 100% Wave64 SIMD utilization), targeted `uav_barrier_for`, and `LARP_RT_SKIP_DEAD=1` in the launcher.
+   - **Polaris FPS package:** `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling + `rcp`/`rsqrt`, 100% Wave64 SIMD utilization) and targeted `uav_barrier_for` (`LARP_RT_SKIP_DEAD=0` kept after live RX 580 validation).
 
 ---
 

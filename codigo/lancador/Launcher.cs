@@ -729,9 +729,9 @@ timecycle_quality = low
                 ("LARP_AMBIENT", "0.8"),
                 ("LARP_AMBIENT_HOLD", "0.65"),
                 ("LARP_EXPOSURE", "0.5"),
-                // Level 1 skips pure dead RT passes (CSGenerateHairVB, CS_ScreenProbes_TraceRays_BVH)
-                // while keeping CS_RaytracingResolve and CS_RaytraceVBuffer (no stale-memory specks).
-                ("LARP_RT_SKIP_DEAD", "1"),
+                // Verified on RX 580 (pre.8): LARP_RT_SKIP_DEAD=1 skips CS_ScreenProbes_TraceRays_BVH
+                // and causes a white screen from uninitialized probe buffers. Must stay 0!
+                ("LARP_RT_SKIP_DEAD", "0"),
                 // Mesh emulation, from the 02:26 core on (an older core ignores the bank and must not get the
                 // group count: there it is part of every pipeline's identity, so all shaders would be rebuilt).
                 // Vagenis580: default 128 MB per bank (256 MB total instead of 384 MB) to ease 8 GB VRAM pressure.

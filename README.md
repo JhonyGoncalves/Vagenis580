@@ -47,7 +47,7 @@
 7. **Fase G (`v1.0.0-pre.8`) — Sombras/SSAO Suaves, Contornos Verdes Noturnos e Pacote de FPS:**
    - **Destravamento completo do `floor_gloss_fix`:** `pipeline.rs` mantém `CS_TemporalResolve2_Opaque_FrameStatistics` ativo com `floor_gloss_fix` e `draw.rs` aceita DXGI formato `22` no Stencil (`reflect=[399, 0, ...]`, `has_stencil=true`, `has_rough_spec=true`).
    - **Sombras de contato (SSAO) mais limpas e sem piscar (`ambient.rs`):** raio máximo reduzido de `128 px` para `40 px`, padrão `0.55, 0.35`, dither ordenado Bayer 4×4 e piso mínimo `0.38`; `is_garbage()` estendido para limpar pontinhos verde-neon nas bordas de carros à noite.
-   - **Pacote de FPS Polaris:** `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling + `rcp`/`rsqrt`, 100% de ocupação Wave64), barreiras direcionadas `uav_barrier_for` e `LARP_RT_SKIP_DEAD=1` no lançador (pula `CSGenerateHairVB` e `CS_ScreenProbes_TraceRays_BVH` sem artefatos).
+   - **Pacote de FPS Polaris:** `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling + `rcp`/`rsqrt`, 100% de ocupação Wave64) e barreiras direcionadas `uav_barrier_for` (`LARP_RT_SKIP_DEAD=0` mantido após validação na RX 580).
 
 ### Bateria Automatizada de Testes (`tests/`)
 ```powershell

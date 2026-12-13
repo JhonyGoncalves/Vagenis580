@@ -19,10 +19,8 @@ a parte da versão nova logo depois de uma atualização.
     `rcp`/`rsqrt`): eleva a ocupação SIMD do `ambient::gather` de 25% para 100%
     na Polaris e corta ~33 milhões de leituras diretas de VRAM por quadro.
   - Barreiras direcionadas (`uav_barrier_for`) no `ambient.rs` em vez de
-    barreiras globais.
-  - `LARP_RT_SKIP_DEAD=1` no lançador: pula `CSGenerateHairVB` e
-    `CS_ScreenProbes_TraceRays_BVH` (trabalho morto em GPUs sem DXR), mantendo
-    `CS_RaytracingResolve` e `CS_RaytraceVBuffer` ativos sem manchas.
+    barreiras globais (`LARP_RT_SKIP_DEAD` mantido em `0` após validação na
+    RX 580 mostrar que pular `CS_ScreenProbes_TraceRays_BVH` gera tela branca).
 
 == 1.0.0-pre.7 (Vagenis580 — Fase F: Correção de Reflexos/Brilho em Interiores) ==
 - Correção completa dos reflexos de céu vazando em interiores (`LARP_FLOOR_GLOSS_FIX`, ativo por padrão):
