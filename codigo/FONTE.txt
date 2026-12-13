@@ -7,13 +7,13 @@ originais. Com eles dá para compilar de novo cada parte do pacote.
 
 1. larp  ->  bin\Scenova-Larp.exe e bin\shader-replace\
    Original: https://github.com/larpcity/larp
-   Base: commit 1c9c236d3119fd7aef3443554e457739243f0692 (ramo AMD v1.2.4)
+   Base: branch release/amd-v1.3.1, commit 87f901788e88df0760a3dc486fed022a2755e2e5 (v1.3.1 AMD)
    Mudanças: larp-rx580.patch (emulação de mesh shaders, programas wave32 em
-   wave64, luz ambiente substituta, limites para a RX 580 e outros ajustes).
+   wave64, luz ambiente substituta, limites para a RX 580 e ajustes Vagenis580).
 
-     git clone https://github.com/larpcity/larp
+     git clone --branch release/amd-v1.3.1 https://github.com/larpcity/larp
      cd larp
-     git checkout 1c9c236d3119fd7aef3443554e457739243f0692
+     git checkout 87f901788e88df0760a3dc486fed022a2755e2e5
      git apply ..\larp-rx580.patch
      cargo build --release
 

@@ -1,65 +1,8 @@
-diff --git a/apps/larp/build.rs b/apps/larp/build.rs
-index 083bcee..1270962 100644
---- a/apps/larp/build.rs
-+++ b/apps/larp/build.rs
-@@ -127,6 +127,9 @@ fn compile(
-         // miss, and the structure type is a buffer that nothing reads, so no ray query and no
-         // structure view is left in the program.
-         command.args(["-DLARP_NO_INLINE_RT=1", "-DRaytracingAccelerationStructure=ByteAddressBuffer"]);
-+        // Nor does it require waves of 32 (`wave32_on_64.hlsli`): every host without ray queries
-+        // has it, the Polaris ones (only 64-lane waves) too.
-+        command.arg("-DLARP_WAVE32_ANY_WAVE=1");
-     }
-     let run = command
-         .arg(from)
-diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
-index 5180939..22f96d8 100644
---- a/apps/larp/src/hooks.rs
-+++ b/apps/larp/src/hooks.rs
-@@ -2688,3 +2688,26 @@ mod tests {
-         }
-     }
- }
-+
-+/// Holds the title's world LOD scale at the value the layer's
-+/// `object_detail_distance` option asked for (upstream #1937). Call before
-+/// the title runs, after `settings`.
-+pub fn lod_scale(blake3_hex: &str, base: usize) {
-+    const WITHOUT: &str = "the title's LOD start-up wins after it runs";
-+    let Some(r) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.lod_scale.as_ref()) else {
-+        tracing::warn!("hook: none for this build (lod scale hold): {WITHOUT}");
-+        return;
-+    };
-+    larp_hle::settings::lod_scale_at(base + r.scale);
-+    if larp_hle::settings::live() {
-+        return;
-+    }
-+    tracing::info!("settings: the update's condition is not watched: object detail distance held by a thread");
-+    let started = std::thread::Builder::new().name("larp-lod".to_owned()).spawn(|| loop {
-+        larp_hle::settings::lod_scale_once();
-+        std::thread::sleep(std::time::Duration::from_millis(500));
-+    });
-+    if let Err(error) = started {
-+        tracing::warn!("settings: object detail distance is not held, its thread did not start: {error}");
-+    }
-+}
-diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
-index 8d4e18a..c97e854 100644
---- a/apps/larp/src/run.rs
-+++ b/apps/larp/src/run.rs
-@@ -249,6 +249,7 @@ pub fn run(
-     crate::hooks::view_pool_free(&hash, image.base());
-     crate::hooks::stream_band_choice(&hash, image.base());
-     crate::hooks::settings(&hash, image.base());
-+    crate::hooks::lod_scale(&hash, image.base());
-     crate::hooks::first_person(&hash, image.base());
-     crate::hooks::rain_height_range(&hash, image.base());
-     // The mouse on the world map (build 1.0.2.1 only), before the title runs.
-diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
-index e451064..6001a8d 100644
+﻿diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
+index c1583fe..f0d7914 100644
 --- a/apps/larp/src/translate.rs
 +++ b/apps/larp/src/translate.rs
-@@ -410,6 +410,11 @@ fn translate_program(
+@@ -415,6 +415,11 @@ fn translate_program(
      checks: &mut Checks,
  ) -> bool {
      let _zone = larp_tracy::zone!("translate program", "{:?}", p.stage);
@@ -71,7 +14,7 @@ index e451064..6001a8d 100644
      t.programs += 1;
      let mut emitted = false;
      match larp_shader::spill::build(p) {
-@@ -510,6 +515,8 @@ fn translate_program(
+@@ -515,6 +520,8 @@ fn translate_program(
                              if t.list {
                                  t.lines.push(format!("{}  replaced by {}", label(), file.display()));
                              }
@@ -80,7 +23,7 @@ index e451064..6001a8d 100644
                          }
                          check(shader, t, checks, label);
                      }
-@@ -549,6 +556,75 @@ fn translate_program(
+@@ -554,6 +561,75 @@ fn translate_program(
      emitted
  }
  
@@ -156,80 +99,6 @@ index e451064..6001a8d 100644
  /// Validates an emitted shader if asked to.
  fn check(
      mut shader: emit::HostShader,
-diff --git a/crates/larp-game/src/hooks.rs b/crates/larp-game/src/hooks.rs
-index ad2bc54..6b79150 100644
---- a/crates/larp-game/src/hooks.rs
-+++ b/crates/larp-game/src/hooks.rs
-@@ -656,6 +656,20 @@ pub struct SettingsManager {
-     pub set_slot: usize,
- }
- 
-+/// The title's own globals for the world LOD scale and the distance made of
-+/// it (`larp_hle::settings` `lod_scale_once`): the scale is a f32 at
-+/// +0xa15e200, reset to 1.0 by the LOD start-up (+0x1df5040) and to 0.0 by
-+/// a subsystem init (+0x5c7c855), while the layer's `object_detail_distance`
-+/// option wanted another value for the whole session (upstream #1937, as
-+/// Larp-Fall carries it).
-+#[derive(Debug, Clone, Copy)]
-+pub struct LodScale {
-+    /// Offset in the image of the world LOD scale (a f32).
-+    pub scale: usize,
-+    /// Offset in the image of the distance made of it (a f32).
-+    pub metres: usize,
-+}
-+
- /// The streaming pager's entry points, which the layer's allocator
- /// (`larp_gpu::pager`) replaces whole: every call the rest of the title
- /// makes into the pager for memory, and the readback's destination, which
-@@ -1249,6 +1263,9 @@ pub struct Hooks {
-     /// `stream_band`).
-     pub stream_band: Option<Function>,
-     pub settings: Option<SettingsManager>,
-+    /// The world LOD scale the layer's `object_detail_distance` option holds
-+    /// (`apps/larp` `hooks.rs` `lod_scale`).
-+    pub lod_scale: Option<LodScale>,
-     pub copy_back: Option<CopyBack>,
-     pub mip_counts: Option<MipCounts>,
-     pub video_planes: Option<VideoPlanes>,
-@@ -1695,6 +1712,7 @@ const HOOKS: &[Hooks] = &[Hooks {
-         restart_flag_at: 0x248B,
-         set_slot: 0x40,
-     }),
-+    lod_scale: Some(LodScale { scale: 0x0A15_E200, metres: 0x06B5_20B0 }),
-     copy_back: Some(CopyBack {
-         // push rsi, rdi, rbx; sub rsp, 20h.
-         view_init: Function { rva: 0x1FE_2E30, entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20], rip_relative: &[] },
-diff --git a/crates/larp-gpu/src/allocators.rs b/crates/larp-gpu/src/allocators.rs
-index 04c81c8..d7ca927 100644
---- a/crates/larp-gpu/src/allocators.rs
-+++ b/crates/larp-gpu/src/allocators.rs
-@@ -292,6 +292,15 @@ pub(crate) fn skipped() {
-     COUNTS[SKIPPED].fetch_add(1, Relaxed);
- }
- 
-+/// Host lists a submission left out as they held nothing for the card
-+/// (`crate::host::HostList::skippable`), since the last report.
-+static SKIPPED_EMPTY: AtomicU64 = AtomicU64::new(0);
-+
-+/// A submission left out a host list with nothing for the card.
-+pub(crate) fn skipped_empty() {
-+    SKIPPED_EMPTY.fetch_add(1, Relaxed);
-+}
-+
- /// Since the last report (diagnostics): host lists sent that hold no work
- /// by `crate::host::HostList::untouched` (no draw, dispatch, copy, clear,
- /// texture state or bottom-of-pipe write; barriers on no texture and state
-@@ -317,6 +326,10 @@ pub(crate) fn log(frames: f64) {
-     );
-     #[cfg(not(feature = "diagnostics"))]
-     let untouched = "";
-+    let empty = SKIPPED_EMPTY.swap(0, Relaxed) as f64 / frames;
-+    if empty > 0.0 {
-+        tracing::info!("host lists left out a frame as they held nothing for the card (LARP_SKIP_EMPTY_LISTS): {empty:.1}");
-+    }
-     tracing::debug!(
-         "command allocators a frame: {:.1} recorded into, {:.1} lists opened on them ({:.1} an allocator), {:.1} reset; \
-          {} alive, {free} of them reset and free; host lists not sent as they held nothing {:.1}{untouched}",
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
 new file mode 100644
 index 0000000..854b854
@@ -1028,7 +897,7 @@ index 0000000..854b854
 +    }
 +}
 diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
-index c38cda7..42f0130 100644
+index 6023185..c89daf3 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
 @@ -93,6 +93,8 @@ pub(crate) const SYNC_NONE: u32 = 0;
@@ -1040,24 +909,18 @@ index c38cda7..42f0130 100644
  pub(crate) const SYNC_COPY: u32 = 0x200;
  pub(crate) const SYNC_EXECUTE_INDIRECT: u32 = 0x800;
  pub(crate) const SYNC_ALL_SHADING: u32 = 0x1000;
-@@ -899,6 +901,16 @@ pub(crate) enum Wait {
+@@ -909,6 +911,10 @@ pub(crate) enum Wait {
      /// After the clamp's dispatch, before the executions read its scratch
      /// (`crate::indirect`).
      ClampAfter,
-+    /// Between an emulated mesh pipeline's compute form and its draw
-+    /// (`crate::draw` `mesh_emulated`): the groups' blocks the compute
-+    /// form wrote, read by the draw's vertex shader, and the blocks the
-+    /// vertex shaders before read, which a later compute form writes. No
-+    /// pixel shading is waited for: the pixel shader reads none of them.
++    /// Between an emulated mesh pipeline's compute form and its draw.
 +    MeshBlocks,
-+    /// As [`Wait::MeshBlocks`], for the compute stage alone: the vertex
-+    /// shaders before are not waited for (the blocks they read are not the
-+    /// ones written next, `crate::draw` `mesh_ring`).
++    /// As [`Wait::MeshBlocks`], for the compute stage alone.
 +    MeshCompute,
      /// Before a copy on the card (`crate::list` `copy_owned`, the texture
      /// and buffer copies of memory the GPU owns).
      CopyBefore,
-@@ -931,6 +943,14 @@ impl Wait {
+@@ -941,6 +947,14 @@ impl Wait {
                  sync: [SYNC_COMPUTE_SHADING, SYNC_EXECUTE_INDIRECT],
                  access: [ACCESS_UNORDERED_ACCESS, ACCESS_INDIRECT_ARGUMENT],
              },
@@ -1072,7 +935,7 @@ index c38cda7..42f0130 100644
              Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
              Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
              Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
-@@ -943,6 +963,8 @@ impl Wait {
+@@ -953,6 +967,8 @@ impl Wait {
      fn name(self) -> &'static str {
          match self {
              Wait::ClampAfter => "after a clamp",
@@ -1081,7 +944,7 @@ index c38cda7..42f0130 100644
              Wait::CopyBefore => "before a copy on the card",
              Wait::CopyBetween => "between the copies through a list buffer",
              Wait::CopyAfter => "after a copy on the card",
-@@ -953,7 +975,7 @@ impl Wait {
+@@ -963,7 +979,7 @@ impl Wait {
      #[cfg(feature = "diagnostics")]
      fn site(self) -> usize {
          match self {
@@ -1090,27 +953,11 @@ index c38cda7..42f0130 100644
              Wait::CopyBefore => stats::SITE_COPY_BEFORE,
              Wait::CopyBetween => stats::SITE_COPY_BETWEEN,
              Wait::CopyAfter => stats::SITE_COPY_AFTER,
-@@ -965,6 +987,7 @@ impl Wait {
- /// Records the wait `wait` of the layer's own into `list`: its global
- /// barrier ([`Wait::global`]).
- pub(crate) fn wait(list: &HostList, wait: Wait) {
-+    list.must_run();
-     #[cfg(feature = "diagnostics")]
-     {
-         let line = || format!("wait (ours, {}): global {}", wait.name(), wait.global().text());
-@@ -1088,6 +1111,7 @@ pub(crate) fn title_transition(list: &HostList, resource: usize, subresource: u3
- /// The title's wait for earlier work (pipeline sync 0x420) on `list`: a
- /// global barrier ALL / COMMON to ALL / COMMON.
- pub(crate) fn sync_wait(list: &HostList) {
-+    list.must_run();
-     #[cfg(feature = "diagnostics")]
-     crate::passes::by(stats::SITE_SYNC);
-     record(&list.list7, &[FULL], &[]);
 diff --git a/crates/larp-gpu/src/cardzones.rs b/crates/larp-gpu/src/cardzones.rs
-index ef89ce2..f5d6e86 100644
+index 4e9a197..b24d7d8 100644
 --- a/crates/larp-gpu/src/cardzones.rs
 +++ b/crates/larp-gpu/src/cardzones.rs
-@@ -129,7 +129,7 @@ pub(crate) fn times() -> bool {
+@@ -130,7 +130,7 @@ pub(crate) fn times() -> bool {
  
  /// Whether lists take timestamps at all in this run.
  #[inline(always)]
@@ -1119,7 +966,7 @@ index ef89ce2..f5d6e86 100644
      larp_tracy::ON || times()
  }
  
-@@ -1060,7 +1060,20 @@ const DRAWS: &str = "draws: ";
+@@ -1067,7 +1067,20 @@ const DRAWS: &str = "draws: ";
  /// and joined by " + ". Made once per pipeline and kept.
  pub(crate) fn pipeline(p: &crate::pipeline::host::HostPipeline) -> Cow<'static, str> {
      Cow::Borrowed(p.card_name.get_or_init(|| {
@@ -1142,7 +989,7 @@ index ef89ce2..f5d6e86 100644
              (true, true) => "dispatches".to_owned(),
              (true, false) => programs.join(" + "),
 diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
-index 545b1ee..b4cf4d3 100644
+index 848e6fa..6636901 100644
 --- a/crates/larp-gpu/src/descriptor.rs
 +++ b/crates/larp-gpu/src/descriptor.rs
 @@ -348,7 +348,7 @@ pub(crate) extern "system" fn increment_size(_: This, kind: u32) -> u32 {
@@ -1155,10 +1002,10 @@ index 545b1ee..b4cf4d3 100644
      tag: u32,
      described: u32,
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index e1f515e..af189f9 100644
+index 81ec394..26043f9 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
-@@ -433,6 +433,8 @@ pub(crate) struct State {
+@@ -434,6 +434,8 @@ pub(crate) struct State {
      host_roots: [usize; 2],
      /// The root arguments the host list has under those root signatures.
      sent: Sent,
@@ -1167,7 +1014,7 @@ index e1f515e..af189f9 100644
      host_heaps: [usize; 2],
      /// The host list ([`HostList::id`]) and the view heap's table (its GPU
      /// address) that [`State::heap_buffers`] and [`State::view_shifts`] last
-@@ -2298,7 +2300,7 @@ impl State {
+@@ -2515,7 +2517,7 @@ impl State {
              host_pipeline,
              host_roots,
              sent: _,
@@ -1176,11 +1023,12 @@ index e1f515e..af189f9 100644
              heap_tables,
              dynamic,
              held,
-@@ -2319,7 +2321,12 @@ impl State {
+@@ -2536,8 +2538,13 @@ impl State {
              input_vertex,
              input_index,
              input_copies,
 +            host_heaps,
+             recycled_clean,
          } = self;
 +        mesh.jobs.clear();
 +        mesh.used = 0;
@@ -1189,7 +1037,7 @@ index e1f515e..af189f9 100644
          for &(heap, first, n) in dynamic.iter() {
              crate::descriptor::release_dynamic(heap, first, n);
          }
-@@ -2661,6 +2668,23 @@ impl State {
+@@ -2877,6 +2884,23 @@ impl State {
          if crate::host::host().is_none() {
              return;
          }
@@ -1213,42 +1061,31 @@ index e1f515e..af189f9 100644
          self.target_handles.clear();
          self.target_handles.extend_from_slice(handles);
          self.depth_handle = depth;
-@@ -2759,28 +2783,58 @@ impl State {
-     /// Viewports, scissors, the blend factor and the stencil reference: set
-     /// on the host list at once, and kept for [`State::replay`].
+@@ -2985,6 +3009,7 @@ impl State {
+ 
      pub(crate) fn set_viewports(&mut self, list: &HostList, viewports: &[D3D12_VIEWPORT]) {
-+        if !self.mesh.jobs.is_empty() {
-+            if self.viewports.as_slice() == viewports {
-+                return;
-+            }
+         if self.cache_viewports(viewports) {
 +            self.mesh_flush(list);
-+        }
-         self.viewports.clear();
-         self.viewports.extend_from_slice(viewports);
-         crate::draw::viewports(list, viewports);
+             crate::draw::viewports(list, viewports);
+         }
      }
+@@ -3000,6 +3025,7 @@ impl State {
  
      pub(crate) fn set_scissors(&mut self, list: &HostList, rects: &[RECT]) {
-+        if !self.mesh.jobs.is_empty() {
-+            if self.scissors.as_slice() == rects {
-+                return;
-+            }
+         if self.cache_scissors(rects) {
 +            self.mesh_flush(list);
-+        }
-         self.scissors.clear();
-         self.scissors.extend_from_slice(rects);
-         crate::draw::scissors(list, rects);
+             crate::draw::scissors(list, rects);
+         }
      }
+@@ -3016,6 +3042,7 @@ impl State {
  
      pub(crate) fn set_blend_factor(&mut self, list: &HostList, factor: Option<&[f32; 4]>) {
-+        if !self.mesh.jobs.is_empty() {
-+            if self.blend == factor.copied() {
-+                return;
-+            }
+         if self.cache_blend_factor(factor) {
 +            self.mesh_flush(list);
-+        }
-         self.blend = factor.copied();
-         crate::draw::blend_factor(list, factor);
+             crate::draw::blend_factor(list, factor);
+         }
+     }
+@@ -3029,6 +3056,12 @@ impl State {
      }
  
      pub(crate) fn set_stencil_ref(&mut self, list: &HostList, reference: u32) {
@@ -1258,21 +1095,18 @@ index e1f515e..af189f9 100644
 +            self.stencil = Some(reference);
 +            return;
 +        }
-         self.stencil = Some(reference);
-         crate::draw::stencil_ref(list, reference);
-     }
+         if self.cache_stencil_ref(reference) {
+             crate::draw::stencil_ref(list, reference);
+         }
+@@ -3046,6 +3079,7 @@ impl State {
  
      pub(crate) fn set_depth_bounds(&mut self, list: &HostList, min: f32, max: f32) {
-+        if !self.mesh.jobs.is_empty() {
-+            if self.depth_bounds == Some([min, max]) {
-+                return;
-+            }
+         if self.cache_depth_bounds(min, max) {
 +            self.mesh_flush(list);
-+        }
-         self.depth_bounds = Some([min, max]);
-         crate::draw::depth_bounds(list, min, max);
+             crate::draw::depth_bounds(list, min, max);
+         }
      }
-@@ -3213,6 +3267,8 @@ impl State {
+@@ -3481,6 +3515,8 @@ impl State {
          // Heaps first: a root signature with directly indexed heaps must be
          // set after them.
          if self.host_heaps != self.heaps {
@@ -1281,7 +1115,7 @@ index e1f515e..af189f9 100644
              let mut heaps: [Option<ID3D12DescriptorHeap>; 2] = [None, None];
              let mut n = 0usize;
              for &h in &self.heaps {
-@@ -3453,6 +3509,11 @@ impl State {
+@@ -3721,6 +3757,11 @@ impl State {
                  }
              }
              for &(slot, param) in &stage.root_uavs {
@@ -1293,7 +1127,7 @@ index e1f515e..af189f9 100644
                  if crate::rt::is_positions_slot(slot) {
                      // Ours: the positions' pool, or the instance array of the top level bound
                      // to structure view k (`crate::rt`; a replacement that declares positions).
-@@ -4208,6 +4269,151 @@ impl State {
+@@ -4464,6 +4505,151 @@ impl State {
          #[cfg(feature = "diagnostics")]
          self.note_views(list, true, None);
          DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -1445,7 +1279,7 @@ index e1f515e..af189f9 100644
      }
  
      /// With the pass recorder on (`crate::passrec`), before an execution of
-@@ -5005,6 +5211,17 @@ impl State {
+@@ -5261,6 +5447,17 @@ impl State {
          };
          #[cfg(feature = "diagnostics")]
          self.trace("mesh", x, 0);
@@ -1463,7 +1297,7 @@ index e1f515e..af189f9 100644
          let ran = self.prepare_for(list, false, true)
              && match list.list.cast::<ID3D12GraphicsCommandList6>() {
                  Ok(l6) => {
-@@ -5039,6 +5256,222 @@ impl State {
+@@ -5295,6 +5492,222 @@ impl State {
          }
      }
  
@@ -1686,7 +1520,7 @@ index e1f515e..af189f9 100644
      fn roots_ref(&self, compute: bool) -> &Vec<Root> {
          if compute {
              &self.compute
-@@ -6425,6 +6858,289 @@ impl State {
+@@ -6695,6 +7108,289 @@ impl State {
      /// occlusion queries open there note it (`crate::query::drawn`), with
      /// the host pipeline's depth, stencil and blend state and the targets
      /// it drew into (diagnostics).
@@ -1976,7 +1810,7 @@ index e1f515e..af189f9 100644
      pub(crate) fn queried(&self, list: &HostList, ran: bool) {
          if !list.queries().open() {
              return;
-@@ -6719,6 +7435,11 @@ impl State {
+@@ -7006,6 +7702,11 @@ impl State {
          arguments: u64,
          count: Option<u64>,
      ) -> bool {
@@ -1988,7 +1822,7 @@ index e1f515e..af189f9 100644
          // Skip before the argument clamp can mutate the indirect buffer.
          if crate::pipeline::is_skipped(self.pipeline as This) {
              #[cfg(feature = "diagnostics")]
-@@ -6798,6 +7519,26 @@ impl State {
+@@ -7085,6 +7786,26 @@ impl State {
              return false;
          };
          let offset = args.offset(arguments);
@@ -2015,7 +1849,7 @@ index e1f515e..af189f9 100644
          // A dispatch by a program that takes the number of its first group,
          // which may have more groups than the host runs in one dimension:
          // in parts if its program's record can pass that
-@@ -6927,6 +7668,13 @@ impl State {
+@@ -7214,6 +7935,13 @@ impl State {
          self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
          if kind == DISPATCH {
              DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -2029,7 +1863,7 @@ index e1f515e..af189f9 100644
          } else {
              DRAWN.fetch_add(1, Ordering::Relaxed);
          }
-@@ -7009,6 +7757,212 @@ fn split_report(frames: f64) {
+@@ -7296,6 +8024,212 @@ fn split_report(frames: f64) {
      );
  }
  
@@ -2243,24 +2077,21 @@ index e1f515e..af189f9 100644
  /// group (`larp_shader::emit::USER_GROUP_BASE`): the root parameter of
  /// its user data and the dword in it.
 diff --git a/crates/larp-gpu/src/ffx.rs b/crates/larp-gpu/src/ffx.rs
-index 002ef4b..8e593ee 100644
+index 55a58a2..0397db9 100644
 --- a/crates/larp-gpu/src/ffx.rs
 +++ b/crates/larp-gpu/src/ffx.rs
-@@ -406,6 +406,9 @@ fn load(library: Library) -> Result<String, String> {
-     if !std::path::Path::new(&path).is_file() {
+@@ -455,6 +455,7 @@ fn load(library: Library) -> Result<String, String> {
          return Err(format!("no {path}"));
      }
-+    if library == Library::Amd {
+     if library == Library::Amd {
 +        driver_ext::shield(&path);
-+    }
+         load_effects_beside(&path);
+     }
      let w = wide(&path);
-     // SAFETY: a terminated path. The altered search finds the effect
-     // libraries the loader loads from its own folder.
-@@ -447,3 +450,261 @@ fn load(library: Library) -> Result<String, String> {
-         Library::Ditto => Ok(format!("DittoSR {path}; upscaler versions {upscaler}")),
+@@ -499,6 +500,264 @@ fn load(library: Library) -> Result<String, String> {
      }
  }
-+
+ 
 +/// AMD's effect libraries look for the AMD driver's own D3D12 extension
 +/// (`amdxc64.dll`, `AmdExtD3DCreateInterface`) and hand it the device. Under
 +/// a translated D3D12 (vkd3d-proton beside larp.exe) that device is not the
@@ -2518,102 +2349,24 @@ index 002ef4b..8e593ee 100644
 +        }
 +    }
 +}
++
+ #[cfg(test)]
+ mod effects_tests {
+     use super::{EFFECTS, effects_beside};
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 3ce8350..22163b2 100644
+index c04e83d..bb93b40 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -2619,6 +2619,11 @@ pub(crate) struct HostList {
+@@ -3597,6 +3597,8 @@ pub(crate) struct HostList {
      /// texture the list names alive until it is reset, even if the title
      /// releases the resource first.
      named: Mutex<FastMap<usize, Named>>,
 +    /// Something that orders or counts was recorded since the list was
 +    /// opened though it may do no work (a global barrier, a query begin or
-+    /// end): the list runs even when [`HostList::untouched`]
-+    /// ([`HostList::skippable`], from ReVictory-RDNA3).
-+    must_run: std::sync::atomic::AtomicBool,
      /// The layouts the list's title barriers leave their textures in, in
      /// recorded order: host copy, subresource range, host layout. Applied
      /// to the textures when the list is submitted
-@@ -7070,6 +7075,7 @@ impl Host {
-                 entries: Mutex::default(),
-                 away: Mutex::default(),
-                 has_away: std::sync::atomic::AtomicBool::new(false),
-+                must_run: std::sync::atomic::AtomicBool::new(false),
-                 dirty: std::sync::atomic::AtomicBool::new(lease.is_some()),
-                 twins: Mutex::default(),
-                 pass_state: std::sync::atomic::AtomicBool::new(false),
-@@ -9329,6 +9335,12 @@ impl Host {
-     /// Runs closed lists and waits for them, and with [`late`] for
-     /// everything sent to the card before them, which is settled first.
-     pub(crate) fn execute(&self, runs: &[&HostList]) {
-+        // Our own lists are never left out as empty (`HostList::skippable`):
-+        // they record into the host list directly (the present's copy of
-+        // the picture), which the skip does not see.
-+        for list in runs {
-+            list.must_run();
-+        }
-         let _ = self.submit(runs, false, false, crate::queues::GRAPHICS, [0; 2]);
-     }
- 
-@@ -9902,6 +9914,8 @@ impl Host {
-     /// it ran and was waited for after all.
-     fn execute_own(&self, list: &HostList) -> u64 {
-         late_threads();
-+        // Never left out as empty: see [`Host::execute`].
-+        list.must_run();
-         let Some((submitted, sent)) = self.submit(&[list], true, true, crate::queues::GRAPHICS, [0; 2]) else {
-             return 0;
-         };
-@@ -10236,6 +10250,9 @@ impl Host {
-             // allocator may have been reset since.
-             if list.released() {
-                 crate::allocators::skipped();
-+            } else if list.skippable() {
-+                // Nothing in it for the card (`HostList::skippable`).
-+                crate::allocators::skipped_empty();
-             } else {
-                 #[cfg(feature = "diagnostics")]
-                 if list.untouched() {
-@@ -11132,6 +11149,7 @@ impl HostList {
-         self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
-         self.away.lock().unwrap_or_else(|e| e.into_inner()).clear();
-         self.has_away.store(false, Ordering::Relaxed);
-+        self.must_run.store(false, Ordering::Relaxed);
-         self.dirty.store(false, Ordering::Relaxed);
-         self.twins.lock().unwrap_or_else(|e| e.into_inner()).clear();
-         self.pass_state.store(false, Ordering::Relaxed);
-@@ -11673,6 +11691,30 @@ impl HostList {
-         self.named.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
-     }
- 
-+    /// Something that orders or counts was recorded into the list
-+    /// ([`HostList::must_run`]).
-+    pub(crate) fn must_run(&self) {
-+        self.must_run.store(true, Ordering::Relaxed);
-+    }
-+
-+    /// The list can be left out of its submission: nothing recorded since
-+    /// it was opened does work ([`HostList::untouched`]: a draw or dispatch
-+    /// keeps its pipeline, so a list with one is never left out) or orders
-+    /// or counts anything (`must_run`). D3D12 lists start from no state,
-+    /// so the card runs the same work without the list's start and end.
-+    /// From ReVictory-RDNA3. Off with `LARP_SKIP_EMPTY_LISTS=0`, and while
-+    /// the card's time is measured (its lists' timestamps are read).
-+    pub(crate) fn skippable(&self) -> bool {
-+        static ON: OnceLock<bool> = OnceLock::new();
-+        *ON.get_or_init(|| {
-+            let on = std::env::var("LARP_SKIP_EMPTY_LISTS").map_or(true, |v| v.trim() != "0");
-+            tracing::info!("host lists with nothing for the card left out of their submissions (LARP_SKIP_EMPTY_LISTS): {on}");
-+            on
-+        }) && !crate::cardzones::on()
-+            && !self.must_run.load(Ordering::Relaxed)
-+            && self.untouched()
-+    }
-+
-     /// Notes a pipeline the list binds.
-     pub(crate) fn used_pipeline(&self, name: &str) {
-         let mut pipelines = self.pipelines.lock().unwrap_or_else(|e| e.into_inner());
-@@ -14075,7 +14117,13 @@ impl Meter {
+@@ -15344,7 +15346,13 @@ impl Meter {
              self.caption = Some(buffer);
          }
          let Some(caption) = &self.caption else { return };
@@ -2628,16 +2381,8 @@ index 3ce8350..22163b2 100644
          let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
          text.push(0);
          // Setting the text waits for the window's thread (a title thread,
-@@ -16879,6 +16927,7 @@ pub(crate) mod pix_test_support {
-             entries: Mutex::default(),
-             away: Mutex::default(),
-             has_away: std::sync::atomic::AtomicBool::new(false),
-+                must_run: std::sync::atomic::AtomicBool::new(false),
-             dirty: std::sync::atomic::AtomicBool::new(false),
-             twins: Mutex::default(),
-             pass_state: std::sync::atomic::AtomicBool::new(false),
 diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
-index 183847d..9a92154 100644
+index c73d9e3..4f6eddf 100644
 --- a/crates/larp-gpu/src/indirect.rs
 +++ b/crates/larp-gpu/src/indirect.rs
 @@ -347,7 +347,27 @@ fn make() -> windows::core::Result<Clamp> {
@@ -2669,7 +2414,7 @@ index 183847d..9a92154 100644
  }
  
  /// The clamp compiled from `source`.
-@@ -783,6 +803,181 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes:
+@@ -787,6 +807,181 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes:
      }
  }
  
@@ -2852,7 +2597,7 @@ index 183847d..9a92154 100644
  mod clamp_shader_tests {
      use windows::Win32::Foundation::CloseHandle;
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index d842d89..87dff6d 100644
+index 7edcbd4..1b478da 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -19,6 +19,7 @@ mod submitzones;
@@ -2864,10 +2609,10 @@ index d842d89..87dff6d 100644
  mod askwhy;
  mod texheap;
 diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
-index fe13f86..17e35de 100644
+index 58a0009..b453d4d 100644
 --- a/crates/larp-gpu/src/list.rs
 +++ b/crates/larp-gpu/src/list.rs
-@@ -168,7 +168,28 @@ const _: () = assert!(offset_of!(List, pipeline_shadow) + 32 == 0x560);
+@@ -191,7 +191,28 @@ fn with_state_raw(
  
  /// Runs `f` with the host list and draw state of a title list, if there
  /// is a host GPU.
@@ -2893,10 +2638,10 @@ index fe13f86..17e35de 100644
 +/// As [`with_state`], the held-back mesh parts kept: for state kept for
 +/// the draws and for the mesh draws themselves.
 +pub(crate) fn with_state_keep(this: This, f: impl FnOnce(&crate::host::HostList, &mut crate::draw::State)) {
-     let Some(list) = host_list(this) else { return };
-     #[cfg(feature = "diagnostics")]
-     let started = std::time::Instant::now();
-@@ -946,6 +967,7 @@ extern "system" fn list_type(this: This) -> u32 {
+     with_state_raw(this, true, f);
+ }
+ 
+@@ -976,6 +997,7 @@ extern "system" fn list_type(this: This) -> u32 {
      unsafe { (*this.cast::<List>()).kind }
  }
  extern "system" fn close(this: This) -> HRESULT {
@@ -2904,7 +2649,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone!("list: close");
      if let Some(host) = host_list(this) {
          crate::descriptor::host::clear_list_memo(std::ptr::from_ref(host) as usize);
-@@ -1072,6 +1094,7 @@ const UAV_BARRIER: Barrier = Barrier {
+@@ -1102,6 +1124,7 @@ const UAV_BARRIER: Barrier = Barrier {
  
  /// Returns the console's barrier "actions" (none).
  extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> u32 {
@@ -2912,17 +2657,17 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: barrier");
      if let Some(list) = host_list(this)
          && !barriers.is_null()
-@@ -1106,6 +1129,9 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) ->
+@@ -1137,6 +1160,9 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) ->
              };
              // SAFETY: an open list and live resources.
              unsafe { list.list.ResourceBarrier(host) };
 +            // A list of barriers alone still orders work: it may not be
 +            // left out of its submission (`HostList::skippable`).
-+            list.must_run();
++            list.noted_barrier();
          }
      }
      0
-@@ -1240,6 +1266,7 @@ extern "system" fn copy_buffer_region(
+@@ -1271,6 +1297,7 @@ extern "system" fn copy_buffer_region(
      src_offset: u64,
      len: u64,
  ) {
@@ -2930,7 +2675,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: copy buffer region");
      if let Some(list) = host_list(this)
          && let Some(to) = buffer_range(dst, dst_offset, len)
-@@ -1266,6 +1293,7 @@ fn unlike(dst: This, src: This) -> bool {
+@@ -1297,6 +1324,7 @@ fn unlike(dst: This, src: This) -> bool {
  }
  
  extern "system" fn copy_resource(this: This, dst: This, src: This) {
@@ -2938,7 +2683,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: copy resource");
      let Some(list) = host_list(this) else {
          return;
-@@ -1325,6 +1353,7 @@ extern "system" fn copy_texture_region(
+@@ -1356,6 +1384,7 @@ extern "system" fn copy_texture_region(
      src: *const CopyLocation,
      source_box: *const [u32; 6],
  ) {
@@ -2946,7 +2691,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: copy texture region");
      use windows::Win32::Graphics::Direct3D12::{D3D12_BOX, D3D12_TEXTURE_COPY_LOCATION};
      use windows::core::Interface;
-@@ -1674,6 +1703,7 @@ extern "system" fn resolve(
+@@ -1705,6 +1734,7 @@ extern "system" fn resolve(
      src_sub: u32,
      format: u32,
  ) {
@@ -2954,7 +2699,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: resolve");
      if let Some(list) = host_list(this)
          && let (Some(to), Some(from)) = (
-@@ -1743,6 +1773,7 @@ extern "system" fn clear_rtv(
+@@ -1774,6 +1804,7 @@ extern "system" fn clear_rtv(
      count: u32,
      rects: *const Rect,
  ) {
@@ -2962,7 +2707,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: clear");
      let (Some(list), Some(record)) = (host_list(this), crate::descriptor::rtv_record(handle))
      else {
-@@ -1793,6 +1824,7 @@ extern "system" fn clear_dsv(
+@@ -1824,6 +1855,7 @@ extern "system" fn clear_dsv(
      count: u32,
      rects: *const Rect,
  ) {
@@ -2970,7 +2715,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: clear");
      use windows::Win32::Graphics::Direct3D12::D3D12_CLEAR_FLAGS;
      let (Some(list), Some(record)) = (host_list(this), crate::descriptor::dsv_record(handle))
-@@ -1838,6 +1870,7 @@ extern "system" fn clear_dsv(
+@@ -1869,6 +1901,7 @@ extern "system" fn clear_dsv(
  /// `CopyMemoryToMemoryX(destination, source, size, flags)`: GPU addresses
  /// are title memory, copied at submission like buffer copies (if mapped).
  extern "system" fn copy_memory(this: This, dst: u64, src: u64, len: u64, _flags: u32) {
@@ -2978,7 +2723,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: copy memory");
      if let Some(list) = host_list(this)
          && dst != 0
-@@ -1917,6 +1950,7 @@ extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
+@@ -1948,6 +1981,7 @@ extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
  /// `BeginQuery(heap, type, index)`: an occlusion query runs on the host
  /// (`crate::query`).
  extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
@@ -2986,7 +2731,7 @@ index fe13f86..17e35de 100644
      if let Some(host) = host_list(this) {
          crate::query::begin(host, heap, kind, index);
      }
-@@ -1924,6 +1958,7 @@ extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
+@@ -1955,6 +1989,7 @@ extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
  
  /// `EndQuery(heap, type, index)`, likewise.
  extern "system" fn end_query(this: This, heap: This, kind: u32, index: u32) {
@@ -2994,7 +2739,7 @@ index fe13f86..17e35de 100644
      if let Some(host) = host_list(this) {
          crate::query::end(host, heap, kind, index);
      }
-@@ -1950,6 +1985,7 @@ extern "system" fn resolve_queries(
+@@ -1981,6 +2016,7 @@ extern "system" fn resolve_queries(
      buffer: This,
      offset: u64,
  ) {
@@ -3002,7 +2747,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: resolve queries");
      use crate::query::{BINARY_OCCLUSION as BINARY, OCCLUSION, PIPELINE_STATISTICS, TIMESTAMP};
      let Some((data, size)) = crate::resource::buffer_bytes(buffer) else {
-@@ -2004,7 +2040,7 @@ static ALLOCATOR_FUNCTIONS: Table<24> = {
+@@ -2035,7 +2071,7 @@ static ALLOCATOR_FUNCTIONS: Table<24> = {
  extern "system" fn set_pipeline(this: This, pipeline: This) {
      let _zone = larp_tracy::zone_fine!("list: set pipeline");
      crate::pipeline::bound(pipeline);
@@ -3011,7 +2756,7 @@ index fe13f86..17e35de 100644
  }
  
  /// Pipeline syncs `(flags, control, address, size)`: the cache
-@@ -2025,6 +2061,7 @@ extern "system" fn sync_cache(this: This, flags: u32, control: u32, _address: u6
+@@ -2056,6 +2092,7 @@ extern "system" fn sync_cache(this: This, flags: u32, control: u32, _address: u6
  /// The wait for earlier work of the pipeline syncs ([`sync_cache`]): a
  /// global barrier ALL / COMMON to ALL / COMMON (`crate::barriers::sync_wait`).
  extern "system" fn sync_wait(this: This, flags: u32, control: u32, _address: u64, _size: u64) {
@@ -3019,7 +2764,7 @@ index fe13f86..17e35de 100644
      if !this.is_null() {
          // SAFETY: the title passes one of our lists.
          unsafe { &*this.cast::<List>() }.syncs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-@@ -2071,7 +2108,7 @@ extern "system" fn allocate_upload(this: This, size: u32, alignment: u32) -> *mu
+@@ -2102,7 +2139,7 @@ extern "system" fn allocate_upload(this: This, size: u32, alignment: u32) -> *mu
      let uploads = unsafe { &(*this.cast::<List>()).uploads };
      // Moving the vector keeps its heap block where it is.
      uploads.lock().unwrap_or_else(|e| e.into_inner()).push(block);
@@ -3028,7 +2773,7 @@ index fe13f86..17e35de 100644
      at
  }
  
-@@ -2083,7 +2120,7 @@ extern "system" fn ignored_state(_: This) {}
+@@ -2114,7 +2151,7 @@ extern "system" fn ignored_state(_: This) {}
  /// The title's draw state (decision 0007, step 3), kept for its draws or
  /// set on the host list at once. Without a host GPU these do nothing.
  mod state {
@@ -3037,7 +2782,7 @@ index fe13f86..17e35de 100644
      use crate::draw::{IndexView, VertexView};
      use windows::Win32::Foundation::RECT;
      use windows::Win32::Graphics::Direct3D12::D3D12_VIEWPORT;
-@@ -2098,7 +2135,7 @@ mod state {
+@@ -2129,7 +2166,7 @@ mod state {
      }
  
      pub(super) extern "system" fn topology(this: This, topology: u32) {
@@ -3046,7 +2791,7 @@ index fe13f86..17e35de 100644
      }
      pub(super) extern "system" fn viewports(
          this: This,
-@@ -2107,39 +2144,39 @@ mod state {
+@@ -2138,39 +2175,39 @@ mod state {
      ) {
          // (Through the draw state, which keeps them for the host list
          // that continues this one after a cut: `State::replay`.)
@@ -3096,7 +2841,7 @@ index fe13f86..17e35de 100644
      }
      pub(super) extern "system" fn graphics_constant(
          this: This,
-@@ -2147,7 +2184,7 @@ mod state {
+@@ -2178,7 +2215,7 @@ mod state {
          value: u32,
          offset: u32,
      ) {
@@ -3105,7 +2850,7 @@ index fe13f86..17e35de 100644
      }
      pub(super) extern "system" fn compute_constants(
          this: This,
-@@ -2157,7 +2194,7 @@ mod state {
+@@ -2188,7 +2225,7 @@ mod state {
          offset: u32,
      ) {
          let _zone = larp_tracy::zone_fine!("list: constants");
@@ -3114,7 +2859,7 @@ index fe13f86..17e35de 100644
              s.set_constants(true, slot, items(values, count), offset)
          });
      }
-@@ -2169,7 +2206,7 @@ mod state {
+@@ -2200,7 +2237,7 @@ mod state {
          offset: u32,
      ) {
          let _zone = larp_tracy::zone_fine!("list: constants");
@@ -3123,7 +2868,7 @@ index fe13f86..17e35de 100644
              s.set_constants(false, slot, items(values, count), offset)
          });
      }
-@@ -2178,13 +2215,13 @@ mod state {
+@@ -2209,13 +2246,13 @@ mod state {
          let _zone = larp_tracy::zone_fine!("list: root view");
          #[cfg(feature = "diagnostics")]
          crate::writers::view(true, slot, address, false);
@@ -3139,7 +2884,7 @@ index fe13f86..17e35de 100644
      }
      /// The size the engine's setter stored for a root view bound now on
      /// this thread (`crate::rootsize::bound`; 0: none, and always 0 on a
-@@ -2207,27 +2244,27 @@ mod state {
+@@ -2238,27 +2275,27 @@ mod state {
      pub(super) extern "system" fn compute_srv(this: This, slot: u32, address: u64) {
          let _zone = larp_tracy::zone_fine!("list: root view");
          let size = root_size(true, false, slot, address);
@@ -3172,7 +2917,7 @@ index fe13f86..17e35de 100644
      }
      pub(super) extern "system" fn vertex_buffers(
          this: This,
-@@ -2236,7 +2273,7 @@ mod state {
+@@ -2267,7 +2304,7 @@ mod state {
          views: *const VertexView,
      ) {
          let _zone = larp_tracy::zone_fine!("list: vertex buffers");
@@ -3181,7 +2926,7 @@ index fe13f86..17e35de 100644
              if views.is_null() {
                  s.clear_vertex_buffers(start, count);
              } else {
-@@ -2288,7 +2325,7 @@ mod state {
+@@ -2319,7 +2356,7 @@ mod state {
          };
          // SAFETY: the title passes a handle or null.
          let depth = unsafe { depth.as_ref() }.copied().unwrap_or(0);
@@ -3190,7 +2935,7 @@ index fe13f86..17e35de 100644
      }
      pub(super) extern "system" fn draw(
          this: This,
-@@ -2322,7 +2359,7 @@ mod state {
+@@ -2353,7 +2390,7 @@ mod state {
              static ONCE: std::sync::Once = std::sync::Once::new();
              ONCE.call_once(|| tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)"));
          }
@@ -3199,7 +2944,7 @@ index fe13f86..17e35de 100644
      }
      /// `DispatchMeshX(x, flags, indirect arguments, payload)`.
      /// shortcut: dispatches whose group count is in GPU memory (indirect)
-@@ -2341,7 +2378,7 @@ mod state {
+@@ -2372,7 +2409,7 @@ mod state {
              ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
              return;
          }
@@ -3208,7 +2953,7 @@ index fe13f86..17e35de 100644
      }
      pub(super) extern "system" fn draw_indexed(
          this: This,
-@@ -2398,7 +2435,7 @@ extern "system" fn execute_indirect(
+@@ -2429,7 +2466,7 @@ extern "system" fn execute_indirect(
          const DISPATCH: u32 = 2;
          const DISPATCH_SINGLE: u32 = 105;
          let kind = if *kind == DISPATCH_SINGLE { DISPATCH } else { *kind };
@@ -3217,7 +2962,7 @@ index fe13f86..17e35de 100644
              ran = s.execute_indirect(list, (kind, stride, max), address, counter);
              if kind != DISPATCH {
                  s.queried(list, ran);
-@@ -2573,6 +2610,7 @@ extern "system" fn wait_value(
+@@ -2604,6 +2641,7 @@ extern "system" fn wait_value(
      mask: u32,
      _flags: u32,
  ) {
@@ -3225,7 +2970,7 @@ index fe13f86..17e35de 100644
      wait_for(this, address, comparison, u64::from(reference), Some(mask));
  }
  extern "system" fn wait_value64(
-@@ -2582,6 +2620,7 @@ extern "system" fn wait_value64(
+@@ -2613,6 +2651,7 @@ extern "system" fn wait_value64(
      reference: u64,
      _flags: u32,
  ) {
@@ -3233,7 +2978,7 @@ index fe13f86..17e35de 100644
      wait_for(this, address, comparison, reference, None);
  }
  
-@@ -2591,6 +2630,7 @@ extern "system" fn wait_value64(
+@@ -2622,6 +2661,7 @@ extern "system" fn wait_value64(
  /// syncs and accesses, the texture barriers on the textures' host copies,
  /// which are in the layouts the title states (`crate::barriers`).
  extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
@@ -3241,7 +2986,7 @@ index fe13f86..17e35de 100644
      let _zone = larp_tracy::zone_fine!("list: barrier groups");
      // Diagnostics: counted.
      #[cfg(feature = "diagnostics")]
-@@ -2621,11 +2661,13 @@ extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
+@@ -2652,11 +2692,13 @@ extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
  /// (the clocks a few frames later for its frame statistics, the
  /// watchdog's location markers at a crash).
  extern "system" fn write32(this: This, address: u64, value: u32, _flush: u32, _flags: u32) {
@@ -3256,7 +3001,7 @@ index fe13f86..17e35de 100644
      const SYSTEM_TIMESTAMP: u32 = 2;
      let what = match flags {
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index d3c78c1..33cf51c 100644
+index 05cb7e9..ad0a519 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
 @@ -64,6 +64,11 @@ pub(crate) struct Shader {
@@ -3292,7 +3037,7 @@ index d3c78c1..33cf51c 100644
      /// The translation, made on first use; a shader that does not
      /// translate is logged once.
      pub(crate) fn translated(&self) -> Option<&Translated> {
-@@ -305,6 +317,40 @@ impl Shader {
+@@ -315,6 +327,40 @@ impl Shader {
              },
          )
      }
@@ -3333,7 +3078,7 @@ index d3c78c1..33cf51c 100644
  }
  
  /// The time taken to have a shader's translation (or its quad mask
-@@ -380,6 +426,8 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
+@@ -390,6 +436,8 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
          container: Arc::from([]),
          translated,
          quad: OnceLock::new(),
@@ -3342,7 +3087,7 @@ index d3c78c1..33cf51c 100644
      }))
  }
  
-@@ -631,19 +679,73 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
+@@ -641,19 +689,73 @@ fn parse_skip_hashes(value: &str) -> Vec<String> {
          .collect()
  }
  
@@ -3427,10 +3172,10 @@ index d3c78c1..33cf51c 100644
  
  pub(crate) fn is_skipped(this: This) -> bool {
 diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
-index 1aef382..737483d 100644
+index 7613916..5ddd6a0 100644
 --- a/crates/larp-gpu/src/pipeline/host.rs
 +++ b/crates/larp-gpu/src/pipeline/host.rs
-@@ -393,6 +393,9 @@ pub(crate) struct Stage {
+@@ -395,6 +395,9 @@ pub(crate) struct Stage {
      pub(crate) heap_structures: bool,
      /// The stage runs its program's quad mask variant (`Shader::quad_translated`).
      pub(crate) quad: bool,
@@ -3440,7 +3185,7 @@ index 1aef382..737483d 100644
      /// What a bind reads of the stage's program ([`Plan`]).
      pub(crate) plan: Plan,
  }
-@@ -545,8 +548,14 @@ impl Plan {
+@@ -547,8 +550,14 @@ impl Plan {
  
  impl Stage {
      pub(crate) fn translated(&self) -> &Translated {
@@ -3457,7 +3202,7 @@ index 1aef382..737483d 100644
      }
  }
  
-@@ -583,6 +592,37 @@ pub(crate) struct HostPipeline {
+@@ -585,6 +594,37 @@ pub(crate) struct HostPipeline {
      /// What the card's time spent in it goes under (`crate::cardzones::pipeline`): made at its
      /// first mark and kept for the run.
      pub(crate) card_name: std::sync::OnceLock<&'static str>,
@@ -3495,7 +3240,7 @@ index 1aef382..737483d 100644
  }
  
  /// How [`with_rect_fallback`] ended.
-@@ -670,11 +710,16 @@ impl HostPipeline {
+@@ -672,11 +712,16 @@ impl HostPipeline {
              (true, None, Some(first)) => Some(super::quad_mask_stage(first)?),
              _ => None,
          };
@@ -3512,7 +3257,7 @@ index 1aef382..737483d 100644
                  (Some(ms), _) => (ms, D3D12_SHADER_VISIBILITY_MESH, false),
                  (None, Some(vs)) => (vs, D3D12_SHADER_VISIBILITY_VERTEX, false),
                  (None, None) => return refuse("no vertex or mesh shader", shaders),
-@@ -684,14 +729,20 @@ impl HostPipeline {
+@@ -686,14 +731,20 @@ impl HostPipeline {
              stages.extend(quad_stage.as_ref().map(|ps| (ps, D3D12_SHADER_VISIBILITY_PIXEL, false)));
              stages
          };
@@ -3536,8 +3281,8 @@ index 1aef382..737483d 100644
 +            translation(s, quad, emulate)?;
          }
          let host = host()?;
- 
-@@ -702,10 +753,12 @@ impl HostPipeline {
+         // The adapter does not change for the process: ask DXGI once, not
+@@ -708,6 +759,8 @@ impl HostPipeline {
          let mut ranges: Vec<Box<D3D12_DESCRIPTOR_RANGE1>> = Vec::new();
          let mut samplers = Vec::new();
          let mut bound = Vec::new();
@@ -3545,13 +3290,25 @@ index 1aef382..737483d 100644
 +        let mut first_params = (0usize, 0usize);
          // Where the driver keeps the static samplers (`super::samplers`).
          let mut places = Vec::new();
-         for &(shader, visibility, quad) in &stages {
+         // On AMD, place every stage's user-data root constants ahead of all
+@@ -716,14 +769,14 @@ impl HostPipeline {
+         let user_data = if constants_first(is_amd) {
+             let wanted = stages
+                 .iter()
+-                .map(|&(shader, visibility, quad)| Some((translation(shader, quad)?.host.user_data_dwords(), visibility)))
++                .map(|&(shader, visibility, quad)| Some((translation(shader, quad, emulate)?.host.user_data_dwords(), visibility)))
+                 .collect::<Option<Vec<_>>>()?;
+             hoist_user_data(&mut params, &wanted)
+         } else {
+             vec![None; stages.len()]
+         };
+         for (k, &(shader, visibility, quad)) in stages.iter().enumerate() {
 -            let translated = translation(shader, quad)?;
 +            let translated = translation(shader, quad, emulate)?;
              let t = &translated.host;
              let mut stage = Stage {
                  shader: shader.clone(),
-@@ -717,6 +770,7 @@ impl HostPipeline {
+@@ -735,6 +788,7 @@ impl HostPipeline {
                      && u64::from_str_radix(&shader.hash, 16).is_ok_and(larp_shader::emit::sites::listed),
                  heap_structures: crate::shader_replace::heap_structures(&shader.hash),
                  quad,
@@ -3559,7 +3316,7 @@ index 1aef382..737483d 100644
                  plan: Plan::of(translated),
              };
              let dwords = t.user_data_dwords();
-@@ -765,7 +819,8 @@ impl HostPipeline {
+@@ -773,7 +827,8 @@ impl HostPipeline {
                      let tabled = if uav {
                          !(slot == larp_shader::emit::SLOT_FAULTS
                              || slot == larp_shader::emit::sites::SLOT_RT_COUNTS
@@ -3569,7 +3326,7 @@ index 1aef382..737483d 100644
                      } else {
                          kind == D3D12_ROOT_PARAMETER_TYPE_SRV && slot == larp_shader::emit::SLOT_TABLES
                      };
-@@ -830,7 +885,31 @@ impl HostPipeline {
+@@ -838,7 +893,31 @@ impl HostPipeline {
                  });
              }
              bound.push(stage);
@@ -3588,7 +3345,7 @@ index 1aef382..737483d 100644
 +                .iter()
 +                .map(|s| D3D12_STATIC_SAMPLER_DESC { ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL, ..*s })
 +                .collect();
-+            match root_signature(&host.device, &cparams, &csamplers, true) {
++            match root_signature(&host.device, &cparams, &csamplers, true, D3D12_ROOT_SIGNATURE_FLAG_NONE) {
 +                Ok((r, _)) => Some((r, first_params.0 as u32)),
 +                Err(e) => {
 +                    tracing::warn!(error = %e, ?shaders, "host root signature (mesh as compute): refused");
@@ -3598,10 +3355,10 @@ index 1aef382..737483d 100644
 +        } else {
 +            None
 +        };
-         let (root, mut root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some()) {
-             Ok(root) => root,
-             Err(e) => {
-@@ -841,7 +920,7 @@ impl HostPipeline {
+         if is_amd {
+             note_root_cost(&params);
+         }
+@@ -858,7 +937,7 @@ impl HostPipeline {
          // Only names the cached blobs from here on.
          root_blob.extend(places);
          let code = |i: usize| {
@@ -3610,7 +3367,7 @@ index 1aef382..737483d 100644
                  D3D12_SHADER_BYTECODE::default(),
                  |t| D3D12_SHADER_BYTECODE {
                      pShaderBytecode: t.host.dxil.as_ptr().cast(),
-@@ -851,7 +930,7 @@ impl HostPipeline {
+@@ -868,7 +947,7 @@ impl HostPipeline {
          };
          // The same code as bytes for the pipeline's name on disk, borrowed
          // (a stage's DXIL runs to hundreds of kilobytes).
@@ -3619,7 +3376,7 @@ index 1aef382..737483d 100644
          if compute.is_some() {
              let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                  // SAFETY: a borrowed pointer the description never releases.
-@@ -900,6 +979,7 @@ impl HostPipeline {
+@@ -915,6 +994,7 @@ impl HostPipeline {
                  sample_mask: u32::MAX,
                  quad_stage: false,
                  card_name: std::sync::OnceLock::new(),
@@ -3627,7 +3384,7 @@ index 1aef382..737483d 100644
              });
          }
          let Some(g) = g else {
-@@ -924,6 +1004,9 @@ impl HostPipeline {
+@@ -939,13 +1019,16 @@ impl HostPipeline {
          // The variant's sample mask: all enabled, the quad mask in its place.
          let sample_mask = if quad { u32::MAX } else { g.sample_mask };
          let state = if quad { format!("{} quad mask", g.describe()) } else { g.describe() };
@@ -3637,16 +3394,15 @@ index 1aef382..737483d 100644
          if mesh.is_some() {
              // "triangles": the stream names its topology (`mesh_pipeline`).
              let name = super::blobs::name("mesh triangles", &root_blob, &[dxil(0), dxil(1)], &state);
-@@ -931,7 +1014,7 @@ impl HostPipeline {
+             // Before the host compiles it: a crash in the driver's compiler
              // leaves this line without the "made" line after it.
              tracing::trace!(?shaders, "host pipeline: creating");
-             if larp_core::switch::on("LARP_LOG_CREATES") { eprintln!("larp-create {:?} creating {shaders:?}", std::thread::current().id()); eprintln!("larp-time {:?} creating {}", std::thread::current().id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())); }
 -            let pso = match mesh_pipeline(&host.device, &root, code(0), code(1), g, sample_mask, depth_bounds, &name) {
 +            let pso = match mesh_pipeline(&host.device, &root, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, code(0), code(1), g, sample_mask, depth_bounds, &name) {
                  Ok(pso) => pso,
                  // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
                  Err(_) if super::blobs::passed_over() => return None,
-@@ -959,6 +1042,7 @@ impl HostPipeline {
+@@ -972,6 +1055,7 @@ impl HostPipeline {
                  sample_mask: g.sample_mask,
                  quad_stage: quad_stage.is_some(),
                  card_name: std::sync::OnceLock::new(),
@@ -3654,7 +3410,7 @@ index 1aef382..737483d 100644
              });
          }
  
-@@ -968,7 +1052,7 @@ impl HostPipeline {
+@@ -981,7 +1065,7 @@ impl HostPipeline {
          // fall back on what `draw` does for rectangles.
          let mut rect_gs = None;
          if g.topology.0 == RECTANGLES {
@@ -3663,7 +3419,7 @@ index 1aef382..737483d 100644
              let vs = &stages[0].0.translated()?.host.dxil;
              match larp_shader::emit::rect_list_gs(vs, ps.map(|t| &t.host.dxil[..])) {
                  Ok(gs) => rect_gs = Some(gs),
-@@ -1087,6 +1171,7 @@ impl HostPipeline {
+@@ -1098,6 +1182,7 @@ impl HostPipeline {
              sample_mask: g.sample_mask,
              quad_stage: quad_stage.is_some(),
              card_name: std::sync::OnceLock::new(),
@@ -3671,7 +3427,7 @@ index 1aef382..737483d 100644
              state: {
                  let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                  let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {
-@@ -1287,6 +1372,7 @@ fn graphics_depth_bounds_pipeline(
+@@ -1298,6 +1383,7 @@ fn graphics_depth_bounds_pipeline(
  fn mesh_pipeline(
      device: &ID3D12Device,
      root: &ID3D12RootSignature,
@@ -3679,7 +3435,7 @@ index 1aef382..737483d 100644
      ms: D3D12_SHADER_BYTECODE,
      ps: D3D12_SHADER_BYTECODE,
      g: &GraphicsState,
-@@ -1312,7 +1398,7 @@ fn mesh_pipeline(
+@@ -1323,7 +1409,7 @@ fn mesh_pipeline(
      let build = |depth: Sub<_>| {
          let mut stream = Stream {
              root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
@@ -3688,7 +3444,7 @@ index 1aef382..737483d 100644
              ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
              blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, host_blend(&g.blend, &g.targets)),
              mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, sample_mask),
-@@ -1331,7 +1417,7 @@ fn mesh_pipeline(
+@@ -1342,7 +1428,7 @@ fn mesh_pipeline(
      if depth_bounds {
          let mut stream = Stream {
              root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
@@ -3697,7 +3453,7 @@ index 1aef382..737483d 100644
              ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
              blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, host_blend(&g.blend, &g.targets)),
              mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, sample_mask),
-@@ -1351,6 +1437,132 @@ fn mesh_pipeline(
+@@ -1362,6 +1448,132 @@ fn mesh_pipeline(
      }
  }
  
@@ -3831,10 +3587,10 @@ index 1aef382..737483d 100644
  /// for an absent stage): what [`HostPipeline::new`]'s `code` points the
  /// description at.
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index 1e5ce7a..54d10ae 100644
+index c394cc5..b5c6074 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -370,9 +370,8 @@ pub(crate) fn key_of<'a>(shaders: impl Iterator<Item = (&'a str, &'a str)>, grap
+@@ -385,9 +385,8 @@ pub(crate) fn key_of<'a>(shaders: impl Iterator<Item = (&'a str, &'a str)>, grap
  }
  
  /// The title's name of a shader (`PS_<name>_<hash>_Wrapped`), as its
@@ -3846,7 +3602,7 @@ index 1e5ce7a..54d10ae 100644
      const END: &[u8] = b"_Wrapped";
      let end = container.windows(END.len()).position(|w| w == END)? + END.len();
      let start = container[..end]
-@@ -665,7 +664,8 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
+@@ -991,7 +990,8 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
          match budgeted_wait(
              p.lasting(),
              p.base.is_some(),
@@ -3856,7 +3612,7 @@ index 1e5ce7a..54d10ae 100644
              pipeline_wait_budget(),
              quad_variant_waits(),
          ) {
-@@ -755,6 +755,23 @@ fn parse_wait_budget(raw: Option<&str>) -> Option<Duration> {
+@@ -1081,6 +1081,23 @@ fn parse_wait_budget(raw: Option<&str>) -> Option<Duration> {
      (ms > 0).then(|| Duration::from_millis(ms))
  }
  
@@ -3880,7 +3636,7 @@ index 1e5ce7a..54d10ae 100644
  /// Opt-in per-frame wait budget (`LARP_PIPELINE_WAIT_MS=<ms>`) for
  /// non-lasting graphics pipelines. Unset or 0 keeps the default wait path.
  fn pipeline_wait_budget() -> Option<Duration> {
-@@ -1315,11 +1332,47 @@ fn queue(p: &Arc<Pending>) {
+@@ -1641,11 +1658,47 @@ fn queue(p: &Arc<Pending>) {
      if queue_skips_warmed(p.warmed.load(Ordering::Relaxed), p.world.load(Ordering::Relaxed)) {
          return;
      }
@@ -3928,15 +3684,15 @@ index 1e5ce7a..54d10ae 100644
  /// Whether [`queue`] leaves a pipeline to its first draw: one warmed from
  /// its blob and released, unless it is kept for the world's load.
  fn queue_skips_warmed(warmed: bool, world: bool) -> bool {
-@@ -1654,6 +1707,7 @@ fn progress() {
+@@ -1980,6 +2033,7 @@ fn progress() {
          let mut shown: Option<(u64, u64, bool)> = None;
          let mut last_commit_sample = Instant::now();
          let mut commit_warning_active = false;
 +        let hold_began = Instant::now();
          loop {
              std::thread::sleep(Duration::from_millis(250));
-             if (keep_graphics_pipelines() || keep_drawn_pipelines_enabled())
-@@ -1680,6 +1734,19 @@ fn progress() {
+             let paused = DRAWN_COMMIT_LOW.load(Ordering::Relaxed);
+@@ -2012,6 +2066,19 @@ fn progress() {
              let loaded = super::blobs::LOADED.load(Ordering::Relaxed).saturating_sub(batch_loaded_from);
              let loading_cache = loaded > 0 && loaded >= compiled;
              let hold = HOLD.load(Ordering::Relaxed);
@@ -3956,7 +3712,7 @@ index 1e5ce7a..54d10ae 100644
              if waiting == 0 {
                  let since = *empty_since.get_or_insert_with(Instant::now);
                  if hold && LISTED_QUEUED.load(Ordering::Relaxed) && since.elapsed() >= HOLD_EMPTY {
-@@ -1694,6 +1761,7 @@ fn progress() {
+@@ -2026,6 +2093,7 @@ fn progress() {
                      tracing::info!(
                          made,
                          resident_graphics = KEPT_FOR_DRAWS.load(Ordering::Relaxed),
@@ -3964,7 +3720,7 @@ index 1e5ce7a..54d10ae 100644
                          loaded_with_blob = super::blobs::LOADED.load(Ordering::Relaxed),
                          skipped_with_blob = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
                          created_without_blob = super::blobs::MADE.load(Ordering::Relaxed),
-@@ -1743,6 +1811,19 @@ fn progress() {
+@@ -2075,6 +2143,19 @@ fn progress() {
      }
  }
  
@@ -3984,7 +3740,7 @@ index 1e5ce7a..54d10ae 100644
  /// The progress panel: the count, and a bar under it, the panel widened
  /// for a title longer than the English one ([`crate::overlay::Panel::fit`]).
  fn progress_panel(made: u64, of: u64, loading_cache: bool) -> crate::overlay::Panel {
-@@ -2522,10 +2603,59 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
+@@ -2910,10 +2991,59 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
      is_amd && shaders.iter().any(|s| s.hash.eq_ignore_ascii_case(AMD_GLASS_PREPASS))
  }
  
@@ -3998,7 +3754,7 @@ index 1e5ce7a..54d10ae 100644
 +fn dead_rt() -> u8 {
 +    static SET: OnceLock<u8> = OnceLock::new();
 +    *SET.get_or_init(|| {
-+        if larp_shader::emit::host_inline_rt() {
++        if crate::rt::has_inline_rt() {
 +            return 0;
 +        }
 +        let set = std::env::var("LARP_RT_SKIP_DEAD").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).min(2);
@@ -4044,7 +3800,7 @@ index 1e5ce7a..54d10ae 100644
      if amd_glass_left_out(shaders) {
          return Some("AMD amdxc64 breakable-glass prepass crash workaround (LARP_AMD_GLASS_PREPASS=1 keeps it)");
      }
-@@ -2765,12 +2895,24 @@ fn guard_start() {
+@@ -3153,12 +3283,24 @@ fn guard_start() {
          // Only AMD's D3D12 compiler is known to crash so (#208): with no
          // `amdxc64.dll` in the process (other vendors, Wine/vkd3d) nothing
          // is caught, and where it is loaded only faults inside it are.
@@ -4074,7 +3830,7 @@ index 1e5ce7a..54d10ae 100644
          // SAFETY: an unnamed auto-reset event, no security attributes.
          let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
          if event.is_null() {
-@@ -2787,7 +2929,11 @@ fn guard_start() {
+@@ -3175,7 +3317,11 @@ fn guard_start() {
          unsafe {
              AddVectoredExceptionHandler(1, Some(compiler_crashed));
          }
@@ -4087,7 +3843,7 @@ index 1e5ce7a..54d10ae 100644
      });
  }
  
-@@ -2796,12 +2942,16 @@ fn guard_start() {
+@@ -3184,12 +3330,16 @@ fn guard_start() {
  static AMDXC_BASE: AtomicU64 = AtomicU64::new(0);
  static AMDXC_END: AtomicU64 = AtomicU64::new(0);
  
@@ -4107,7 +3863,7 @@ index 1e5ce7a..54d10ae 100644
      // SAFETY: a NUL-terminated name; the module, if found, stays loaded with
      // the device, and the query only fills `info`.
      unsafe {
-@@ -2829,24 +2979,30 @@ unsafe extern "system" fn compiler_crashed(
+@@ -3217,24 +3367,30 @@ unsafe extern "system" fn compiler_crashed(
      // SAFETY: the system passes a live record.
      unsafe {
          let record = &*(*info).ExceptionRecord;
@@ -4144,7 +3900,7 @@ index 1e5ce7a..54d10ae 100644
          let slot = WORKER_SLOT.try_with(|s| s.get()).unwrap_or(usize::MAX);
          if slot >= MAX_SLOTS {
              return EXCEPTION_CONTINUE_SEARCH;
-@@ -3179,6 +3335,8 @@ mod tests {
+@@ -3736,6 +3892,8 @@ mod tests {
              container: Default::default(),
              translated: OnceLock::new(),
              quad: OnceLock::new(),
@@ -4154,15 +3910,15 @@ index 1e5ce7a..54d10ae 100644
          Arc::new(Pending::new(vec![shader], None))
      }
 diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
-index 4202f55..41836e2 100644
+index 3b6438c..bbcd5e2 100644
 --- a/crates/larp-gpu/src/pipeline/manifest.rs
 +++ b/crates/larp-gpu/src/pipeline/manifest.rs
-@@ -48,7 +48,17 @@ const RECORD: usize = 32;
- 
+@@ -51,7 +51,17 @@ const STALE: &str = "another build's, replaced at the next save";
  /// Variables of these names change nothing a blob's name follows from:
- /// runtime knobs, logging and this switch itself.
--const RUNTIME_ONLY: [&str; 13] = [
-+const RUNTIME_ONLY: [&str; 26] = [
+ /// runtime knobs, logging, stall and crash diagnostics, and this switch
+ /// itself.
+-const RUNTIME_ONLY: [&str; 19] = [
++const RUNTIME_ONLY: [&str; 32] = [
 +    "LARP_PIPELINE_DROP_LATE",
 +    "LARP_EXPOSURE",
 +    "LARP_MESH_INDIRECT_PARTS",
@@ -4176,25 +3932,29 @@ index 4202f55..41836e2 100644
      "LARP_PRELOAD",
      "LARP_KEEP_GRAPHICS_PIPELINES",
      "LARP_KEEP_DRAWN_PIPELINES",
-@@ -62,9 +72,12 @@ const RUNTIME_ONLY: [&str; 13] = [
-     "LARP_LOG",
-     "LARP_CARD_TIMES",
+@@ -67,13 +77,16 @@ const RUNTIME_ONLY: [&str; 19] = [
+     "LARP_TRACY_FINE",
+     "LARP_TRACY_WAIT",
      "LARP_WARM_MANIFEST",
 +    "LARP_CAPTION_NAME",
 +    "LARP_MESH_BANK_MB",
 +    "LARP_MESH_BATCH_GROUPS",
+     "LARP_STALL_S",
+     "LARP_STACKS",
+     "LARP_STACKS_AT_KILL",
+     "LARP_TITLE_WATCHDOG",
  ];
  /// Nor do those with these prefixes.
 -const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];
 +const RUNTIME_ONLY_PREFIXES: [&str; 4] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_AMBIENT", "LARP_MOUSE_"];
- 
- /// `LARP_WARM_MANIFEST`.
- #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ /// Nor do these folders and files, which say where larp keeps or finds
+ /// things outside the title's pipelines: its data, the blobs' folder (which
+ /// is in the identity as the folder itself), captures, the input script,
 diff --git a/crates/larp-gpu/src/planes.rs b/crates/larp-gpu/src/planes.rs
-index 83b80c0..a225415 100644
+index be1f389..9af1be7 100644
 --- a/crates/larp-gpu/src/planes.rs
 +++ b/crates/larp-gpu/src/planes.rs
-@@ -78,7 +78,11 @@ float4 texel(Corner c) : SV_Target {
+@@ -100,7 +100,11 @@ float4 texel(Corner c) : SV_Target {
          if ((flags & 1u) != 0u) {
              col.rgb = linear_to_pq(pq_to_linear(col.rgb) * exposure_mul);
          } else {
@@ -4207,39 +3967,32 @@ index 83b80c0..a225415 100644
              col.rgb = pow(saturate(lin), 1.0 / 2.2);
          }
      }
-diff --git a/crates/larp-gpu/src/query.rs b/crates/larp-gpu/src/query.rs
-index 456f70d..1b1291c 100644
---- a/crates/larp-gpu/src/query.rs
-+++ b/crates/larp-gpu/src/query.rs
-@@ -409,6 +409,7 @@ fn chunk() -> Option<Chunk> {
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 7687b66..de2ea96 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -147,6 +147,16 @@ pub(crate) fn instances_view(slot: u8) -> Option<usize> {
+ }
  
- /// The title's `BeginQuery(heap, kind, index)` on host list `list`.
- pub(crate) fn begin(list: &crate::host::HostList, heap: This, kind: u32, index: u32) {
-+    list.must_run();
-     count(C_BEGINS + type_place(kind), 1);
-     if kind != OCCLUSION {
-         return;
-@@ -450,6 +451,7 @@ pub(crate) fn begin(list: &crate::host::HostList, heap: This, kind: u32, index:
- 
- /// The title's `EndQuery(heap, kind, index)` on host list `list`.
- pub(crate) fn end(list: &crate::host::HostList, heap: This, kind: u32, index: u32) {
-+    list.must_run();
-     count(C_ENDS + type_place(kind), 1);
-     if kind != OCCLUSION {
-         return;
-@@ -540,6 +542,7 @@ pub(crate) fn take_over(list: &crate::host::HostList, open: Vec<Open>) {
-     if open.is_empty() {
-         return;
-     }
-+    list.must_run();
-     let mut q = list.queries().state();
-     for o in &open {
-         q.hold(&o.answers);
+ /// Whether root UAV `slot` is one of the positions' ([`SLOT_POOL`], [`SLOT_INSTANCES`]).
++/// Whether the host device supports DXR 1.1 inline ray queries (`RaytracingTier >= 11`).
++pub(crate) fn has_inline_rt() -> bool {
++    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *HAS.get_or_init(|| {
++        crate::host::host()
++            .and_then(|h| crate::host::raytracing_tier(&h.device))
++            .is_some_and(|t| t >= 11)
++    })
++}
++
+ pub(crate) fn is_positions_slot(slot: u8) -> bool {
+     slot == SLOT_POOL || instances_view(slot).is_some()
+ }
 diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
-index 2d73821..3a151cb 100644
+index 3b7af98..22e0cb2 100644
 --- a/crates/larp-gpu/src/shader_cache.rs
 +++ b/crates/larp-gpu/src/shader_cache.rs
-@@ -136,6 +136,13 @@ pub(crate) fn host_shader_quad_masked(container: &[u8]) -> Result<HostShader, St
+@@ -128,6 +128,13 @@ pub(crate) fn host_shader_quad_masked(container: &[u8]) -> Result<HostShader, St
      translation(container, "shader-quad-mask.dxil", translate)
  }
  
@@ -4254,7 +4007,7 @@ index 2d73821..3a151cb 100644
      container: &[u8],
      id: &'static str,
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index 58f2ce3..2e9491d 100644
+index c643bc9..298e9a5 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
 @@ -46,8 +46,17 @@ const HUD_SHOP_MENU: u32 = 0x4ce0_2008; // joaat("shop_menu")
@@ -4295,106 +4048,11 @@ index 58f2ce3..2e9491d 100644
      *latch = (block, now, dx, dy);
      (dx, dy)
  }
-diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index 4d18bfe..e37795d 100644
---- a/crates/larp-hle/src/settings.rs
-+++ b/crates/larp-hle/src/settings.rs
-@@ -26,7 +26,7 @@ mod share;
- 
- use std::path::{Path, PathBuf};
- use std::sync::Mutex;
--use std::sync::atomic::{AtomicBool, Ordering};
-+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
- 
- use larp_game::hooks::SettingsManager;
- use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, Setting, Target, When, size, size_of};
-@@ -809,7 +809,63 @@ fn alt_enter_switched(borderless: bool) {
- 
- /// The title's settings manager is hooked: its apply always, its update's
- /// condition if `live` (else every change waits for the next start).
-+/// The title's settings manager update's condition was hooked: [`asking`]
-+/// runs every frame (the LOD scale's hold rides on it).
-+static LIVE: AtomicBool = AtomicBool::new(false);
-+/// The world LOD scale the `object_detail_distance` option asked for, as f32
-+/// bits (`0` = nothing asked): the title's LOD start-up stores 1.0 over it
-+/// and a subsystem init 0.0, so [`lod_scale_once`] puts the asked value back
-+/// (upstream #1937).
-+static LOD_WANT: AtomicU32 = AtomicU32::new(0);
-+/// Where the title keeps that scale in the image (`0` until installed).
-+static LOD_SCALE_AT: AtomicUsize = AtomicUsize::new(0);
-+/// Corrections said so far, capped at 16 lines per run.
-+static LOD_SAID: AtomicU8 = AtomicU8::new(0);
-+
-+/// Whether the title's update's condition is hooked.
-+pub fn live() -> bool {
-+    LIVE.load(Ordering::Relaxed)
-+}
-+
-+/// Where the title keeps its world LOD scale, in the image
-+/// (`larp_game::hooks::LodScale`).
-+pub fn lod_scale_at(at: usize) {
-+    LOD_SCALE_AT.store(at, Ordering::Relaxed);
-+}
-+
-+fn lod_want(want: Option<f64>) {
-+    LOD_WANT.store(want.map_or(0, |v| (v as f32).to_bits()), Ordering::Relaxed);
-+}
-+
-+/// One hold of the title's world LOD scale: puts back what the option asked
-+/// for whenever the title's LOD start-up (1.0) or a subsystem init (0.0)
-+/// stored over it.
-+pub fn lod_scale_once() {
-+    let want = LOD_WANT.load(Ordering::Relaxed);
-+    let at = LOD_SCALE_AT.load(Ordering::Relaxed);
-+    if want == 0 || at == 0 {
-+        return;
-+    }
-+    // SAFETY: the title's f32 global at `at` (its table's offset + the image base).
-+    let was = unsafe { (at as *const u32).read_volatile() };
-+    if was == want {
-+        return;
-+    }
-+    // SAFETY: the same width and alignment as the title's own store.
-+    unsafe { (at as *mut u32).write_volatile(want) };
-+    let n = LOD_SAID.load(Ordering::Relaxed);
-+    if n < 16 {
-+        LOD_SAID.store(n + 1, Ordering::Relaxed);
-+        tracing::info!(
-+            "settings: object detail distance put back to {} (the title stored {})",
-+            f32::from_bits(want),
-+            f32::from_bits(was)
-+        );
-+    }
-+}
-+
- pub fn hooked(manager: &'static SettingsManager, live: bool) {
-+    LIVE.store(live, Ordering::Relaxed);
-     if let Some(s) = state().as_mut() {
-         s.manager = Some(manager);
-         s.live = live;
-@@ -1050,6 +1106,9 @@ pub unsafe fn applying(block: *mut u8) {
-     }
-     let mut ours = Vec::new();
-     for o in &mut s.opts {
-+        if o.def.key == "object_detail_distance" {
-+            lod_want(o.written());
-+        }
-         // SAFETY: the caller's block.
-         let Some(was) = (unsafe { get(block, o.def.target) }) else {
-             continue;
-@@ -1127,6 +1186,7 @@ pub unsafe fn updating(manager: usize) {
- /// `manager` must be the title's settings manager, at the entry of its
- /// update's condition.
- pub unsafe fn asking(manager: usize) {
-+    lod_scale_once();
-     #[cfg(feature = "diagnostics")]
-     count::asked();
-     if !QUEUED.load(Ordering::Acquire) {
 diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
-index 073a581..affabe9 100644
+index 0775632..a1aaa53 100644
 --- a/crates/larp-shader/src/emit/lower.rs
 +++ b/crates/larp-shader/src/emit/lower.rs
-@@ -2525,6 +2525,20 @@ thread_local! {
+@@ -2610,6 +2610,20 @@ thread_local! {
      static LANE_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
      /// See [`with_quad_mask`].
      static QUAD_MASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -4415,7 +4073,7 @@ index 073a581..affabe9 100644
  }
  
  /// Runs `f` with pixel programs lowered as their quad mask variant
-@@ -4057,6 +4071,13 @@ impl<'a> Lower<'a> {
+@@ -4137,6 +4151,13 @@ impl<'a> Lower<'a> {
          if LANE_PAIRS.get() {
              self.s.pair_lanes(MEETING_MODE).map_err(|w| unsupported(0, w))?;
          }
@@ -4429,7 +4087,7 @@ index 073a581..affabe9 100644
          let user_data = self.user_reads.values().copied().collect();
          self.s.samplers = self.samplers.len() as u32;
          let root_cbvs = self.s.root_cbvs.iter().map(|r| r.0).collect();
-@@ -4171,6 +4192,14 @@ impl<'a> Lower<'a> {
+@@ -4255,6 +4276,14 @@ impl<'a> Lower<'a> {
                  let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else {
                      unreachable!()
                  };
@@ -4444,7 +4102,7 @@ index 073a581..affabe9 100644
                  let n = self.s.m.i32(self.x.mesh_stride);
                  return Val::I32(self.s.m.bin(self.s.entry, Bin::Mul, g, n));
              }
-@@ -6582,6 +6611,20 @@ impl<'a> Lower<'a> {
+@@ -6831,6 +6860,20 @@ impl<'a> Lower<'a> {
          }
          let e = self.s.entry;
          let void = self.s.t.void;
@@ -4465,7 +4123,7 @@ index 073a581..affabe9 100644
          let (v, p) = (
              self.s.m.i32(mesh.max_vertices),
              self.s.m.i32(mesh.max_primitives),
-@@ -6619,6 +6662,48 @@ impl<'a> Lower<'a> {
+@@ -6868,6 +6911,48 @@ impl<'a> Lower<'a> {
          Ok(())
      }
  
@@ -4514,7 +4172,7 @@ index 073a581..affabe9 100644
      /// Mesh: the thread's index in the group, which is its vertex and
      /// primitive index.
      fn mesh_thread(&mut self) -> V {
-@@ -14814,6 +14899,22 @@ impl<'a> Lower<'a> {
+@@ -15115,6 +15200,22 @@ impl<'a> Lower<'a> {
                  }
                  _ => (".i32", x),
              };
@@ -4537,7 +4195,7 @@ index 073a581..affabe9 100644
              let mut args = vec![
                  self.s.m.i32(id as u32),
                  self.s.m.i32(0),
-@@ -14881,6 +14982,22 @@ impl<'a> Lower<'a> {
+@@ -15182,6 +15283,22 @@ impl<'a> Lower<'a> {
              }
              *slot = i;
          }
@@ -4866,7 +4524,7 @@ index 0000000..d367ffb
 +    Ok(())
 +}
 diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
-index 32aab2c..b1366e8 100644
+index 21cee11..0c4d3bc 100644
 --- a/crates/larp-shader/src/emit/mod.rs
 +++ b/crates/larp-shader/src/emit/mod.rs
 @@ -112,6 +112,7 @@ mod lower;
@@ -4878,14 +4536,14 @@ index 32aab2c..b1366e8 100644
  mod shader;
  mod threading;
 @@ -128,6 +129,8 @@ pub use lower::{
-     set_host_amd, set_host_inline_rt, set_host_max_wave, set_host_min_wave,
+     set_host_amd, set_host_max_wave, set_host_nvidia,
  };
  pub use rect::rect_list_gs;
 +pub use mesh_pull::{link_check, mesh_layout, mesh_pull_vs};
 +pub use shader::{MESH_CULLED, MeshLayout, SLOT_MESH_OUT};
  pub use shader::{
      BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
-     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK,
+     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
 @@ -444,6 +447,15 @@ pub fn translate_quad_masked(container: &[u8]) -> Result<HostShader, ShaderError
      lower::with_quad_mask(|| translate(container))
  }
@@ -4903,7 +4561,7 @@ index 32aab2c..b1366e8 100644
  /// stencil only): it reads the position the first stage writes (`first`, its
  /// translation's container, at the same row of its signature), kills the pixels
 diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
-index e1b72df..c6f9669 100644
+index f81245f..10aa1bd 100644
 --- a/crates/larp-shader/src/emit/shader.rs
 +++ b/crates/larp-shader/src/emit/shader.rs
 @@ -175,6 +175,51 @@ pub fn loop_report_read(d: [u32; 4]) -> Option<(u64, u32)> {
@@ -4958,7 +4616,7 @@ index e1b72df..c6f9669 100644
  /// Entries of the [`SLOT_MEMORY`] directory: title addresses below 128 GiB.
  pub const MEMORY_PAGES: u32 = 1 << 21;
  /// Dwords of the [`SLOT_FAULTS`] buffer.
-@@ -215,6 +260,8 @@ pub const USER_QUAD_MASK: u32 = 0x109;
+@@ -224,6 +269,8 @@ pub const USER_ZERO: u32 = 0x10a;
  /// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
  pub(crate) mod flags {
      pub const RAW_BUFFERS: u64 = 1 << 4;
@@ -4967,7 +4625,7 @@ index e1b72df..c6f9669 100644
      pub const DOUBLES: u64 = 1 << 2;
      /// ForceEarlyDepthStencil (no `SFI0` bit).
      pub const EARLY_DEPTH: u64 = 1 << 3;
-@@ -1243,6 +1290,9 @@ impl Shader {
+@@ -1205,6 +1252,9 @@ impl Shader {
          if self.flags & flags::STENCIL_REF != 0 {
              features |= 0x200;
          }

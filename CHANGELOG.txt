@@ -3,6 +3,19 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.2 (Vagenis580 — Phase A: v1.3.1 Base + VRAM) ==
+- Rebased core (Scenova-Larp.exe + shader-replace) from v1.2.4 to
+  larpcity/larp release/amd-v1.3.1 (commit 87f901788e88):
+  - Enables LARP_RESIDENCY_ALIAS_POOL=1 by default to mitigate FPS collapse
+    on <10 GB VRAM GPUs (RX 580 8 GB).
+  - Brings AMD root-signature SGPR hoisting (hoist_user_data),
+    deny_unused_stages, unsupported typed-buffer fallback (#4179), negative
+    ray-query min-distance fix (#3586), and native empty command list skipping.
+- Ships updated Vagenis580 launcher (128 MB default mesh bank = 256 MB total,
+  VKD3D_DEBUG=err eliminating 20+ MB log spam, LARP_MESH_BARRIER=full toggle,
+  and VKD3D_CONFIG=fault diagnostics toggle).
+- Regenerated larp-rx580.patch cleanly against v1.3.1.
+
 == 1.0.0-pre.1 (Vagenis580) ==
 - RX 580 8 GB focus (VRAM & stability):
   - Lowered default mesh emulation buffer from 192 MB to 128 MB per bank
