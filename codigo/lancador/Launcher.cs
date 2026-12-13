@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.7.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.7")]
+[assembly: AssemblyFileVersion("0.9.8.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.8")]
 
 namespace LarpRx580
 {
@@ -729,9 +729,9 @@ timecycle_quality = low
                 ("LARP_AMBIENT", "0.8"),
                 ("LARP_AMBIENT_HOLD", "0.65"),
                 ("LARP_EXPOSURE", "0.5"),
-                // Ray-tracing passes left out leave their images with stale memory: colour specks
-                // and a white screen at the start (2026-12-09). Kept (0); a core without it ignores it.
-                ("LARP_RT_SKIP_DEAD", "0"),
+                // Level 1 skips pure dead RT passes (CSGenerateHairVB, CS_ScreenProbes_TraceRays_BVH)
+                // while keeping CS_RaytracingResolve and CS_RaytraceVBuffer (no stale-memory specks).
+                ("LARP_RT_SKIP_DEAD", "1"),
                 // Mesh emulation, from the 02:26 core on (an older core ignores the bank and must not get the
                 // group count: there it is part of every pipeline's identity, so all shaders would be rebuilt).
                 // Vagenis580: default 128 MB per bank (256 MB total instead of 384 MB) to ease 8 GB VRAM pressure.

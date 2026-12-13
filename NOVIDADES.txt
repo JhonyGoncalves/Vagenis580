@@ -3,6 +3,27 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 1.0.0-pre.8 (Vagenis580 — Fase G: Sombras/SSAO Suaves, Fim dos Contornos Verdes e Pacote de FPS) ==
+- Qualidade de sombras e eliminação de artefatos noturnos:
+  - Destravado `CS_TemporalResolve2_Opaque_FrameStatistics` em `pipeline.rs` +
+    formato DXGI `22` no Stencil em `draw.rs`, ativando 100% do `floor_gloss_fix`
+    (`reflect=[399, 0, ...]`, `has_stencil=true`, `has_rough_spec=true`).
+  - Kernel de sombras de contato (SSAO) em `ambient.rs` recalibrado: raio máximo
+    reduzido de `128 px` para `40 px`, padrão `LARP_AMBIENT_SHADE=0.55,0.35`,
+    rotação ordenada Bayer 4×4 (elimina ruído granulado e piscadas ao mexer a
+    câmera) e piso mínimo `0.38` em cantos/janelas.
+  - Limpeza de contornos/pontinhos verde-neon à noite em `is_garbage()` dentro
+    do passe `clamp_spec` (`ambient.rs`).
+- Pacote de FPS para RX 580 8 GB (Polaris Wave64):
+  - `gather_fast` (`[numthreads(8, 8, 1)]` + tiling em `groupshared` LDS +
+    `rcp`/`rsqrt`): eleva a ocupação SIMD do `ambient::gather` de 25% para 100%
+    na Polaris e corta ~33 milhões de leituras diretas de VRAM por quadro.
+  - Barreiras direcionadas (`uav_barrier_for`) no `ambient.rs` em vez de
+    barreiras globais.
+  - `LARP_RT_SKIP_DEAD=1` no lançador: pula `CSGenerateHairVB` e
+    `CS_ScreenProbes_TraceRays_BVH` (trabalho morto em GPUs sem DXR), mantendo
+    `CS_RaytracingResolve` e `CS_RaytraceVBuffer` ativos sem manchas.
+
 == 1.0.0-pre.7 (Vagenis580 — Fase F: Correção de Reflexos/Brilho em Interiores) ==
 - Correção completa dos reflexos de céu vazando em interiores (`LARP_FLOOR_GLOSS_FIX`, ativo por padrão):
   - Corrige piso de madeira "molhado/brilhante", tela do celular estourada de branco/azul,

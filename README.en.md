@@ -4,7 +4,7 @@
 
 **Dedicated AMD Radeon RX 580 8 GB (Polaris) continuation, forked from [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) and built on [larpcity/larp](https://github.com/larpcity/larp).**
 
-> **Current version:** pre-release **`v1.0.0-pre.7`** (`Vagenis580` branch, independent SemVer track toward `1.0.0`).
+> **Current version:** pre-release **`v1.0.0-pre.8`** (`Vagenis580` branch, independent SemVer track toward `1.0.0`).
 > **No game files are included.** You must supply your own legitimate Xbox Series copy (build `1.0.2.1`).
 
 ---
@@ -19,7 +19,7 @@
 | **Swapchain** | `DXVK 2.6.2` (`dxgi.dll`) | Unmodified. |
 | **Launcher (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — redesigned Charcoal & Cinnabar flat UI (simple Home for newcomers, complete RX 580 controls in Options), updater pointed at `JhonyGoncalves/Vagenis580`. |
 
-### Key Milestones (Phases A → F)
+### Key Milestones (Phases A → G)
 1. **Phase A (`v1.0.0-pre.2`) — `v1.3.1` Rebase & <10 GB VRAM Stability:**
    - Rebased from `v1.2.4` (`1c9c236d`) onto `release/amd-v1.3.1` (`87f901788e88`), enabling **`LARP_RESIDENCY_ALIAS_POOL=1`** by default (mitigates <10 GB VRAM FPS collapse; verified `433 MB` shared alias pool on RX 580 2048SP).
    - Reduced default `LARP_MESH_BANK_MB` from `192` to **`128 MB` per bank** (`256 MB` total instead of `384 MB` → **-128 MB fixed VRAM**).
@@ -39,7 +39,11 @@
    - **Native DXIL `Ubfe`/`Ibfe`** in `crates/larp-shader/src/emit/lower.rs` (maps directly to Polaris GCN 4 `V_BFE` hardware instructions).
    - **Streamed texture dimension ceiling (`LARP_MAX_TEX_DIM`)** in `crates/larp-gpu/src/mips.rs` (default `2048` px on RX 580 8 GB, configurable `Original / 2048 px / 1024 px` in Options) + `LARP_AMBIENT_HOLD=0.65` for smoother shadow adaptation.
 6. **Phase F (`v1.0.0-pre.7`) — Indoor Sky-Reflection & Specular Gloss Fix (`LARP_FLOOR_GLOSS_FIX`):**
-   - Ported `@floor_gloss_fix` (`victory-rx580` `6f69333c` + `GetDimensions` UV scaling) into `crates/larp-gpu/src/ambient.rs` and `draw.rs`: switches depth sampling from Stencil `(0, 464)` to real Scene Depth `(0, 688)`, caches `DEFERRED_MATERIAL_INTERIOR` (Stencil bit 3 `0x08`) into a 160×90 buffer, and bounds sky-tinted indoor rough-specular GI (`(1,160)/(1,168)`) and smooth opaque reflections (`CS_TemporalResolve{2,1,}Opaque`), eliminating wet/sparkling wood floors, white-blown phone glass, and glowing blue-white eyes indoors.
+   - Ported `@floor_gloss_fix` (`victory-rx580` `6f69333c` + `GetDimensions` UV scaling) into `crates/larp-gpu/src/ambient.rs` and `draw.rs`: switches depth sampling from Stencil `(0, 464)` to real Scene Depth `(0, 688)`, caches `DEFERRED_MATERIAL_INTERIOR` (Stencil bit 3 `0x08`) into a 160×90 buffer, and bounds sky-tinted indoor rough-specular GI and smooth opaque reflections.
+7. **Phase G (`v1.0.0-pre.8`) — Smooth SSAO Shadows, Night Green-Speckle Fix & RX 580 FPS Package:**
+   - **Full `floor_gloss_fix` activation:** kept `CS_TemporalResolve2_Opaque_FrameStatistics` active in `pipeline.rs` and accepted DXGI format `22` stencil in `draw.rs`, plus extended `is_garbage()` to scrub neon-green edge speckles on glossy surfaces at night.
+   - **Cleaner, flicker-free crease AO (`ambient.rs`):** clamped max radius from `128 px` to `40 px`, default `0.55, 0.35`, 4×4 Bayer ordered dither, and `0.38` floor.
+   - **Polaris FPS package:** `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling + `rcp`/`rsqrt`, 100% Wave64 SIMD utilization), targeted `uav_barrier_for`, and `LARP_RT_SKIP_DEAD=1` in the launcher.
 
 ---
 

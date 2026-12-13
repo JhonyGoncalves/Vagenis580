@@ -3,6 +3,24 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.8 (Vagenis580 — Phase G: Smooth SSAO Shadows, Night Green-Speckle Fix & FPS Package) ==
+- Shadow quality & night artifact fixes:
+  - Kept `CS_TemporalResolve2_Opaque_FrameStatistics` active when `floor_gloss_fix`
+    is enabled (`pipeline.rs`) and allowed DXGI format `22` (`X32_TYPELESS_G8X24_UINT`)
+    for Scene Stencil (`draw.rs`), fully activating indoor reflection clamping.
+  - Recalibrated `ambient.rs` crease SSAO: max pixel radius clamped from `128` to
+    `40`, default `LARP_AMBIENT_SHADE` tuned to `0.55, 0.35`, 4×4 Bayer ordered
+    dither (reduces stippling & camera-pan flicker), and `0.38` occlusion floor.
+  - Extended `is_garbage()` in `clamp_spec` to scrub neon-green edge speckles on
+    glossy surfaces at night.
+- RX 580 8 GB (Polaris Wave64) FPS package:
+  - Ported `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling +
+    `rcp`/`rsqrt`), lifting Polaris SIMD utilization from 25% to 100% and
+    eliminating ~33M uncached VRAM reads/frame in `ambient::gather`.
+  - Replaced global UAV barriers in `ambient.rs` with targeted `uav_barrier_for`.
+  - Enabled `LARP_RT_SKIP_DEAD=1` in the launcher to skip dead BVH-only passes
+    (`CSGenerateHairVB`, `CS_ScreenProbes_TraceRays_BVH`) on non-RT GPUs.
+
 == 1.0.0-pre.7 (Vagenis580 — Phase F: Indoor Sky-Reflection & Specular Gloss Fix) ==
 - Fixed sky-poisoned specular/reflections in interiors on non-RT GPUs (`LARP_FLOOR_GLOSS_FIX`, default ON):
   - Fixes shiny/wet wooden floors, white-blown phone glass, glowing blue-white eyes,
