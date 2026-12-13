@@ -1,0 +1,78 @@
+﻿CÓDIGO-FONTE E COMO COMPILAR
+============================
+
+Tudo o que foi mudado para a RX 580 está nesta pasta, como patches sobre os
+originais. Com eles dá para compilar de novo cada parte do pacote.
+
+
+1. larp  ->  bin\Scenova-Larp.exe e bin\shader-replace\
+   Original: https://github.com/larpcity/larp
+   Base: commit 1c9c236d3119fd7aef3443554e457739243f0692 (ramo AMD v1.2.4)
+   Mudanças: larp-rx580.patch (emulação de mesh shaders, programas wave32 em
+   wave64, luz ambiente substituta, limites para a RX 580 e outros ajustes).
+
+     git clone https://github.com/larpcity/larp
+     cd larp
+     git checkout 1c9c236d3119fd7aef3443554e457739243f0692
+     git apply ..\larp-rx580.patch
+     cargo build --release
+
+   Saem target\release\larp.exe (no pacote, renomeado para Scenova-Larp.exe)
+   e target\shader-replace\ (a pasta
+   bin\shader-replace\ do pacote). Precisa do Rust, do Visual Studio 2022
+   Build Tools e do Windows SDK (veja o README do larp).
+
+
+2. vkd3d-proton 3.2  ->  bin\d3d12.dll e bin\d3d12core.dll
+   Original: https://github.com/HansKristian-Work/vkd3d-proton
+   Base: tag v3.2 (commit 16ff748bd71a8662ac993fdf66f79370357608c4)
+   Mudanças: vkd3d-proton-rx580.patch (compatibilidade sem
+   VK_KHR_maintenance5/6, e uma segunda tentativa de pipeline com CBV como
+   storage buffer, que o driver da RX 580 exige em alguns shaders).
+
+     git clone --recursive https://github.com/HansKristian-Work/vkd3d-proton
+     cd vkd3d-proton
+     git checkout v3.2
+     git submodule update --init --recursive
+     git apply ..\vkd3d-proton-rx580.patch
+
+   Compilado no Windows com MSYS2 UCRT64 (gcc, meson, ninja, widl):
+
+     meson setup build -Dbuildtype=debugoptimized
+     ninja -C build
+     strip --strip-debug build/libs/d3d12core/d3d12core.dll
+
+   (O pacote leva a d3d12core.dll sem os símbolos de depuração: só isso a
+   diferencia da que sai do ninja.)
+
+
+3. DXVK 2.6.2  ->  bin\dxgi.dll
+   Sem mudanças: o dxgi.dll x64 da versão oficial
+   https://github.com/doitsujin/dxvk/releases/tag/v2.6.2
+
+
+4. O lançador  ->  LMScenova-Larp.exe
+   Código: lancador\ (C# e WPF, .NET Framework 4.8).
+
+     powershell -ExecutionPolicy Bypass -File lancador\build.ps1
+
+   Precisa do compilador C# do Visual Studio 2022 (Build Tools).
+   lancador\make-icon.ps1 desenha o ícone.
+
+
+5. Versões e atualizações
+   version.txt (na raiz do pacote) diz a versão, como 1.0.0. O lançador
+   compara esse número com a release mais recente de
+   https://github.com/mateuspserra/LMScenova-Larp e oferece a atualização
+   quando a de lá tem número maior. Para uma versão nova ser achada:
+   - a tag da release é a versão, com ou sem um v na frente (v1.0.1, 1.1.0...);
+     as betas antigas (beta1, beta1.2...) contam como anteriores à 1.0.0;
+   - a release é normal: rascunhos e pré-releases não contam como a mais
+     recente para o GitHub;
+   - o zip vai anexado com um nome que começa com LMScenova-Larp e termina
+     em .zip, com a pasta LMScenova-Larp dentro e o version.txt novo.
+   O lançador confere o SHA-256 que o GitHub mostra para o arquivo.
+
+
+O resto de bin\ (fsr\, D3D12\ e as DLLs do Visual C++) vem sem mudanças do
+pacote oficial do larp v1.2.4.

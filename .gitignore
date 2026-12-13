@@ -1,1 +1,14 @@
 *.zip
+*.exe
+*.dll
+*.pdb
+*.log
+*.dmp
+bin/
+cache/
+data/
+logs/
+build/
+upstream-src/
+game-dir.txt
+

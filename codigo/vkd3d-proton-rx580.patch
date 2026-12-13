@@ -1,0 +1,647 @@
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index 53da50df..7d3af7d0 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -2746,8 +2746,8 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+     if (!physical_device_info->maintenance_5_features.maintenance5 ||
+             !physical_device_info->maintenance_6_features.maintenance6)
+     {
+-        ERR("maintenance5 and/or maintenance6 not supported by this implementation. This is required for correct operation.\n");
+-        return E_INVALIDARG;
++        /* RX 580 port: legacy-flags compatibility path (maintenance5_compat.c). */
++        WARN("maintenance5 and/or maintenance6 not supported by this implementation, using the compatibility path.\n");
+     }
+ 
+     if (physical_device_info->cooperative_matrix_features.cooperativeMatrix)
+@@ -3378,6 +3378,9 @@ static HRESULT vkd3d_create_vk_device(struct d3d12_device *device,
+         return hr;
+     }
+ 
++    if (!device->device_info.maintenance_5_features.maintenance5)
++        vkd3d_maintenance5_compat_install(&device->vk_procs);
++
+     device->vk_device = vk_device;
+ 
+     if (FAILED(hr = d3d12_device_create_vkd3d_queues(device, &device_queue_info)))
+diff --git a/libs/vkd3d/maintenance5_compat.c b/libs/vkd3d/maintenance5_compat.c
+new file mode 100644
+index 00000000..9d689d0e
+--- /dev/null
++++ b/libs/vkd3d/maintenance5_compat.c
+@@ -0,0 +1,210 @@
++/*
++ * Compatibility for drivers without VK_KHR_maintenance5 / VK_KHR_maintenance6
++ * (for example AMD's Windows driver for Polaris, RX 400/500).
++ *
++ * vkd3d-proton 3.x describes buffer usage and pipeline creation flags only through
++ * the maintenance5 structures (VkBufferUsageFlags2CreateInfo,
++ * VkPipelineCreateFlags2CreateInfo) and binds index buffers with
++ * vkCmdBindIndexBuffer2KHR. On a device without maintenance5 those entry points are
++ * replaced here by wrappers that move the 64-bit flags into the legacy 32-bit fields
++ * (every bit vkd3d-proton sets on such a device has a legacy equivalent) and bind
++ * index buffers with vkCmdBindIndexBuffer. The structures are taken out of the pNext
++ * chain for the call and put back after it.
++ *
++ * Lost on such a device: the size bound of an index buffer (indices past it read the
++ * rest of the buffer instead of zero) and binding a null index buffer (the previous
++ * binding stays; an indexed draw without an index buffer is invalid in D3D12 anyway).
++ *
++ * Copyright 2026, contributors. LGPL-2.1-or-later, as vkd3d-proton.
++ */
++
++#define VKD3D_DBG_CHANNEL VKD3D_DBG_CHANNEL_API
++
++#include "vkd3d_private.h"
++
++static PFN_vkCreateGraphicsPipelines real_vkCreateGraphicsPipelines;
++static PFN_vkCreateComputePipelines real_vkCreateComputePipelines;
++static PFN_vkCreateBuffer real_vkCreateBuffer;
++static PFN_vkCreateBufferView real_vkCreateBufferView;
++static PFN_vkGetDeviceBufferMemoryRequirements real_vkGetDeviceBufferMemoryRequirements;
++static PFN_vkCmdBindIndexBuffer real_vkCmdBindIndexBuffer;
++
++/* Takes the first structure of `type` out of the chain after `head`; NULL if none.
++ * `*prev` is the structure it hung from, for compat_relink. */
++static VkBaseOutStructure *compat_unlink(const void *head, VkStructureType type, VkBaseOutStructure **prev)
++{
++    VkBaseOutStructure *p = (VkBaseOutStructure *)head;
++    VkBaseOutStructure *cur = p->pNext;
++
++    while (cur)
++    {
++        if (cur->sType == type)
++        {
++            p->pNext = cur->pNext;
++            *prev = p;
++            return cur;
++        }
++        p = cur;
++        cur = cur->pNext;
++    }
++    return NULL;
++}
++
++/* Puts a structure compat_unlink took out back where it was (its own pNext is unchanged). */
++static void compat_relink(VkBaseOutStructure *prev, VkBaseOutStructure *node)
++{
++    if (node)
++        prev->pNext = node;
++}
++
++static uint32_t compat_low_bits(uint64_t flags, const char *what)
++{
++    static bool warned;
++    if ((flags >> 32) && !warned)
++    {
++        warned = true;
++        WARN("maintenance5 compat: %s bits %#"PRIx64" have no legacy equivalent, dropped.\n", what, flags >> 32);
++    }
++    return (uint32_t)flags;
++}
++
++/* Pipelines: VkPipelineCreateFlags2CreateInfo -> createInfo.flags. */
++struct compat_pipeline_flags
++{
++    VkBaseOutStructure *prev;
++    VkBaseOutStructure *node;
++    VkPipelineCreateFlags old_flags;
++};
++
++static void compat_pipeline_flags_apply(const void *info, VkPipelineCreateFlags *flags,
++        struct compat_pipeline_flags *saved)
++{
++    saved->node = compat_unlink(info, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, &saved->prev);
++    saved->old_flags = *flags;
++    if (saved->node)
++        *flags |= compat_low_bits(((const VkPipelineCreateFlags2CreateInfo *)saved->node)->flags, "pipeline create");
++}
++
++static void compat_pipeline_flags_restore(VkPipelineCreateFlags *flags, struct compat_pipeline_flags *saved)
++{
++    *flags = saved->old_flags;
++    compat_relink(saved->prev, saved->node);
++}
++
++#define COMPAT_MAX_BATCH 64
++
++static VKAPI_ATTR VkResult VKAPI_CALL compat_vkCreateGraphicsPipelines(VkDevice device, VkPipelineCache cache,
++        uint32_t count, const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *allocator,
++        VkPipeline *pipelines)
++{
++    struct compat_pipeline_flags saved[COMPAT_MAX_BATCH];
++    VkGraphicsPipelineCreateInfo *mut = (VkGraphicsPipelineCreateInfo *)infos;
++    uint32_t i, n = min(count, COMPAT_MAX_BATCH);
++    VkResult vr;
++
++    for (i = 0; i < n; i++)
++        compat_pipeline_flags_apply(&mut[i], &mut[i].flags, &saved[i]);
++    vr = real_vkCreateGraphicsPipelines(device, cache, count, infos, allocator, pipelines);
++    for (i = 0; i < n; i++)
++        compat_pipeline_flags_restore(&mut[i].flags, &saved[i]);
++    return vr;
++}
++
++static VKAPI_ATTR VkResult VKAPI_CALL compat_vkCreateComputePipelines(VkDevice device, VkPipelineCache cache,
++        uint32_t count, const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator,
++        VkPipeline *pipelines)
++{
++    struct compat_pipeline_flags saved[COMPAT_MAX_BATCH];
++    VkComputePipelineCreateInfo *mut = (VkComputePipelineCreateInfo *)infos;
++    uint32_t i, n = min(count, COMPAT_MAX_BATCH);
++    VkResult vr;
++
++    for (i = 0; i < n; i++)
++        compat_pipeline_flags_apply(&mut[i], &mut[i].flags, &saved[i]);
++    vr = real_vkCreateComputePipelines(device, cache, count, infos, allocator, pipelines);
++    for (i = 0; i < n; i++)
++        compat_pipeline_flags_restore(&mut[i].flags, &saved[i]);
++    return vr;
++}
++
++/* Buffers: VkBufferUsageFlags2CreateInfo -> usage. */
++static VKAPI_ATTR VkResult VKAPI_CALL compat_vkCreateBuffer(VkDevice device, const VkBufferCreateInfo *info,
++        const VkAllocationCallbacks *allocator, VkBuffer *buffer)
++{
++    VkBufferCreateInfo *mut = (VkBufferCreateInfo *)info;
++    VkBufferUsageFlags old_usage = mut->usage;
++    VkBaseOutStructure *prev = NULL, *node;
++    VkResult vr;
++
++    if ((node = compat_unlink(info, VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO, &prev)))
++        mut->usage = compat_low_bits(((const VkBufferUsageFlags2CreateInfo *)node)->usage, "buffer usage");
++    vr = real_vkCreateBuffer(device, info, allocator, buffer);
++    mut->usage = old_usage;
++    compat_relink(prev, node);
++    return vr;
++}
++
++static VKAPI_ATTR void VKAPI_CALL compat_vkGetDeviceBufferMemoryRequirements(VkDevice device,
++        const VkDeviceBufferMemoryRequirements *info, VkMemoryRequirements2 *requirements)
++{
++    VkBufferCreateInfo *mut = (VkBufferCreateInfo *)info->pCreateInfo;
++    VkBufferUsageFlags old_usage = mut->usage;
++    VkBaseOutStructure *prev = NULL, *node;
++
++    if ((node = compat_unlink(mut, VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO, &prev)))
++        mut->usage = compat_low_bits(((const VkBufferUsageFlags2CreateInfo *)node)->usage, "buffer usage");
++    real_vkGetDeviceBufferMemoryRequirements(device, info, requirements);
++    mut->usage = old_usage;
++    compat_relink(prev, node);
++}
++
++/* Buffer views take the buffer's usage when the structure is absent. */
++static VKAPI_ATTR VkResult VKAPI_CALL compat_vkCreateBufferView(VkDevice device, const VkBufferViewCreateInfo *info,
++        const VkAllocationCallbacks *allocator, VkBufferView *view)
++{
++    VkBaseOutStructure *prev = NULL, *node;
++    VkResult vr;
++
++    node = compat_unlink(info, VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO, &prev);
++    vr = real_vkCreateBufferView(device, info, allocator, view);
++    compat_relink(prev, node);
++    return vr;
++}
++
++static VKAPI_ATTR void VKAPI_CALL compat_vkCmdBindIndexBuffer2KHR(VkCommandBuffer cmd, VkBuffer buffer,
++        VkDeviceSize offset, VkDeviceSize size, VkIndexType type)
++{
++    static bool warned;
++
++    (void)size;
++    if (buffer == VK_NULL_HANDLE)
++    {
++        if (!warned)
++        {
++            warned = true;
++            WARN("maintenance5 compat: null index buffer, previous binding kept.\n");
++        }
++        return;
++    }
++    real_vkCmdBindIndexBuffer(cmd, buffer, offset, type);
++}
++
++void vkd3d_maintenance5_compat_install(struct vkd3d_vk_device_procs *procs)
++{
++    WARN("VK_KHR_maintenance5/6 not supported: using the legacy-flags compatibility path.\n");
++
++    real_vkCreateGraphicsPipelines = procs->vkCreateGraphicsPipelines;
++    real_vkCreateComputePipelines = procs->vkCreateComputePipelines;
++    real_vkCreateBuffer = procs->vkCreateBuffer;
++    real_vkCreateBufferView = procs->vkCreateBufferView;
++    real_vkGetDeviceBufferMemoryRequirements = procs->vkGetDeviceBufferMemoryRequirements;
++    real_vkCmdBindIndexBuffer = procs->vkCmdBindIndexBuffer;
++
++    procs->vkCreateGraphicsPipelines = compat_vkCreateGraphicsPipelines;
++    procs->vkCreateComputePipelines = compat_vkCreateComputePipelines;
++    procs->vkCreateBuffer = compat_vkCreateBuffer;
++    procs->vkCreateBufferView = compat_vkCreateBufferView;
++    if (real_vkGetDeviceBufferMemoryRequirements)
++        procs->vkGetDeviceBufferMemoryRequirements = compat_vkGetDeviceBufferMemoryRequirements;
++    procs->vkCmdBindIndexBuffer2KHR = compat_vkCmdBindIndexBuffer2KHR;
++}
+diff --git a/libs/vkd3d/meson.build b/libs/vkd3d/meson.build
+index 2ed3fc31..8e0f5949 100644
+--- a/libs/vkd3d/meson.build
++++ b/libs/vkd3d/meson.build
+@@ -72,6 +72,7 @@ vkd3d_src = [
+   'command_queue_vkd3d_ext.c',
+   'd3dkmt.c',
+   'device.c',
++  'maintenance5_compat.c',
+   'device_workarounds.c',
+   'device_vkd3d_ext.c',
+   'heap.c',
+diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
+index 8a552e22..22f57562 100644
+--- a/libs/vkd3d/state.c
++++ b/libs/vkd3d/state.c
+@@ -6772,6 +6772,338 @@ static VkResult d3d12_pipeline_state_link_pipeline_variant(struct d3d12_pipeline
+     return vr;
+ }
+ 
++/* RX 580 port, diagnostics (VKD3D_RX580_VARIANTS=<dir>): after a graphics pipeline the driver
++ * refuses, for each stage whose shader hash has a list <dir>/<hash>.list (one SPIR-V file name
++ * a line, in <dir>), tries the pipeline again with each listed module in that stage's place and
++ * says which ones the driver takes. Once per hash a run. */
++static void d3d12_rx580_probe_variants(struct d3d12_device *device, VkPipelineCache vk_cache,
++        const VkGraphicsPipelineCreateInfo *desc, const struct d3d12_graphics_pipeline_state *graphics)
++{
++    const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
++    VkPipelineShaderStageCreateInfo stages[VKD3D_MAX_SHADER_STAGES];
++    static uint64_t done[64];
++    static unsigned int done_count;
++    char path[1024], line[512], *code;
++    VkShaderModuleCreateInfo module_info;
++    VkGraphicsPipelineCreateInfo d;
++    VkShaderModule module;
++    const char *dir;
++    unsigned int i, k;
++    FILE *list, *f;
++    uint64_t hash;
++    VkPipeline p;
++    long size;
++    VkResult vr;
++
++    if (!(dir = getenv("VKD3D_RX580_VARIANTS")))
++        return;
++
++    for (i = 0; i < desc->stageCount && i < graphics->stage_count; i++)
++    {
++        hash = graphics->code[i].meta.hash;
++        for (k = 0; k < done_count; k++)
++            if (done[k] == hash)
++                break;
++        if (k < done_count)
++            continue;
++        snprintf(path, sizeof(path), "%s/%016"PRIx64".list", dir, hash);
++        if (!(list = fopen(path, "r")))
++            continue;
++        if (done_count < ARRAY_SIZE(done))
++            done[done_count++] = hash;
++
++        while (fgets(line, sizeof(line), list))
++        {
++            char *other_name;
++            VkShaderModule other = VK_NULL_HANDLE;
++
++            line[strcspn(line, "\r\n")] = 0;
++            if (!line[0])
++                continue;
++            /* "a.spv+b.spv": a for this stage, b for the pipeline's other stage (two-stage pipelines). */
++            if ((other_name = strchr(line, '+')))
++            {
++                *other_name++ = 0;
++                snprintf(path, sizeof(path), "%s/%s", dir, other_name);
++                if ((f = fopen(path, "rb")))
++                {
++                    fseek(f, 0, SEEK_END);
++                    size = ftell(f);
++                    fseek(f, 0, SEEK_SET);
++                    code = vkd3d_malloc(size);
++                    size = (long)fread(code, 1, size, f);
++                    fclose(f);
++                    memset(&module_info, 0, sizeof(module_info));
++                    module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
++                    module_info.codeSize = size & ~3l;
++                    module_info.pCode = (const uint32_t *)code;
++                    if (VK_CALL(vkCreateShaderModule(device->vk_device, &module_info, NULL, &other)) != VK_SUCCESS)
++                        other = VK_NULL_HANDLE;
++                    vkd3d_free(code);
++                }
++                if (!other || desc->stageCount != 2)
++                {
++                    ERR("RX580 variant %s+%s: pair not usable.\n", line, other_name);
++                    if (other)
++                        VK_CALL(vkDestroyShaderModule(device->vk_device, other, NULL));
++                    continue;
++                }
++                other_name[-1] = '+';
++            }
++            if (other_name)
++                other_name[-1] = 0;
++            snprintf(path, sizeof(path), "%s/%s", dir, line);
++            if (!(f = fopen(path, "rb")))
++            {
++                ERR("RX580 variant %s: not readable.\n", line);
++                continue;
++            }
++            fseek(f, 0, SEEK_END);
++            size = ftell(f);
++            fseek(f, 0, SEEK_SET);
++            code = vkd3d_malloc(size);
++            size = (long)fread(code, 1, size, f);
++            fclose(f);
++
++            memset(&module_info, 0, sizeof(module_info));
++            module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
++            module_info.codeSize = size & ~3l;
++            module_info.pCode = (const uint32_t *)code;
++            vr = VK_CALL(vkCreateShaderModule(device->vk_device, &module_info, NULL, &module));
++            vkd3d_free(code);
++            if (vr != VK_SUCCESS)
++            {
++                ERR("RX580 variant %s: module refused, vr %d.\n", line, vr);
++                continue;
++            }
++
++            memcpy(stages, desc->pStages, desc->stageCount * sizeof(*stages));
++            stages[i].module = module;
++            stages[i].pNext = NULL;
++            if (other)
++            {
++                stages[1 - i].module = other;
++                stages[1 - i].pNext = NULL;
++            }
++            d = *desc;
++            d.pStages = stages;
++            vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device, vk_cache, 1, &d, NULL, &p));
++            ERR("RX580 variant %s%s%s (stage %#x of %016"PRIx64") -> vr %d.\n", line,
++                    other ? " + " : "", other ? other_name : "", stages[i].stage, hash, vr);
++            if (vr == VK_SUCCESS)
++                VK_CALL(vkDestroyPipeline(device->vk_device, p, NULL));
++            VK_CALL(vkDestroyShaderModule(device->vk_device, module, NULL));
++            if (other)
++                VK_CALL(vkDestroyShaderModule(device->vk_device, other, NULL));
++        }
++        fclose(list);
++    }
++}
++
++/* RX 580 port, diagnostics (VKD3D_RX580_PROBE=1): after a graphics pipeline the driver
++ * refuses, tries it again with one thing changed at a time and says which ones the driver
++ * takes, for the first few refusals of a run. */
++static void d3d12_rx580_probe_graphics(struct d3d12_device *device, VkPipelineCache vk_cache, const struct d3d12_root_signature *rs,
++        const VkGraphicsPipelineCreateInfo *desc)
++{
++    const struct vkd3d_vk_device_procs *vk_procs = &device->vk_procs;
++    VkPipelineShaderStageCreateInfo stages[VKD3D_MAX_SHADER_STAGES];
++    VkPipelineRenderingCreateInfo *rendering = NULL, rendering_copy;
++    VkPipelineDepthStencilStateCreateInfo ds;
++    VkGraphicsPipelineCreateInfo d;
++    static unsigned int probed;
++    VkBaseOutStructure *s;
++    VkFormat formats[8];
++    unsigned int i, n;
++    VkPipeline p;
++    VkResult vr;
++
++    if (!getenv("VKD3D_RX580_PROBE") || probed++ >= 6)
++        return;
++
++    for (s = (VkBaseOutStructure *)desc->pNext; s; s = s->pNext)
++        if (s->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO)
++            rendering = (VkPipelineRenderingCreateInfo *)s;
++
++#define RX580_TRY(what) do { \
++        vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device, vk_cache, 1, &d, NULL, &p)); \
++        ERR("RX580 probe: %s -> vr %d.\n", what, vr); \
++        if (vr == VK_SUCCESS) VK_CALL(vkDestroyPipeline(device->vk_device, p, NULL)); \
++    } while (0)
++
++    d = *desc;
++    RX580_TRY("unchanged");
++
++    for (i = 0, n = 0; i < desc->stageCount; i++)
++        if (desc->pStages[i].stage == VK_SHADER_STAGE_VERTEX_BIT)
++            stages[n++] = desc->pStages[i];
++    d.stageCount = n;
++    d.pStages = stages;
++    RX580_TRY("vertex stage only");
++
++    d = *desc;
++    if (desc->pDepthStencilState)
++    {
++        ds = *desc->pDepthStencilState;
++        ds.depthTestEnable = VK_FALSE;
++        ds.depthWriteEnable = VK_FALSE;
++        ds.stencilTestEnable = VK_FALSE;
++        d.pDepthStencilState = &ds;
++        RX580_TRY("depth and stencil tests off");
++    }
++
++    if (rendering)
++    {
++        rendering_copy = *rendering;
++        d = *desc;
++        for (i = 0; i < rendering->colorAttachmentCount && i < 8; i++)
++        {
++            formats[i] = rendering->pColorAttachmentFormats[i];
++            if (formats[i] == VK_FORMAT_R32G32B32A32_UINT || formats[i] == VK_FORMAT_R32G32B32A32_SINT)
++                formats[i] = VK_FORMAT_R32G32B32A32_SFLOAT;
++        }
++        rendering->pColorAttachmentFormats = formats;
++        RX580_TRY("32-bit integer colour targets as float");
++        rendering->pColorAttachmentFormats = rendering_copy.pColorAttachmentFormats;
++
++        rendering->depthAttachmentFormat = VK_FORMAT_UNDEFINED;
++        rendering->stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
++        d.pDepthStencilState = NULL;
++        RX580_TRY("no depth/stencil attachment");
++        *rendering = rendering_copy;
++    }
++
++    d = *desc;
++    d.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
++    RX580_TRY("optimization disabled");
++
++    if (rs && rs->vk_root_descriptor_layout &&
++            (rs->graphics.flags & VKD3D_ROOT_SIGNATURE_USE_PUSH_CONSTANT_UNIFORM_BLOCK))
++    {
++        VkDescriptorSetLayout alt_layouts[VKD3D_MAX_DESCRIPTOR_SETS], alt_set;
++        VkPipelineLayoutCreateInfo pl_info;
++        VkDescriptorSetLayoutBinding b;
++        VkPipelineLayout alt_pl;
++        unsigned int mode;
++
++        ERR("RX580 probe: root descriptor set %u of %u, push UBO binding %u.\n", rs->root_descriptor_set,
++                rs->graphics.num_set_layouts, rs->push_constant_ubo_binding.binding);
++
++        for (mode = 0; mode < 3; mode++)
++        {
++            b.binding = rs->push_constant_ubo_binding.binding;
++            b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
++            b.descriptorCount = 1;
++            b.stageFlags = mode == 1 ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_ALL;
++            b.pImmutableSamplers = NULL;
++            if (FAILED(vkd3d_create_descriptor_set_layout(device,
++                    mode == 0 ? 0 : VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, 1, &b,
++                    VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT, &alt_set)))
++                continue;
++            memcpy(alt_layouts, rs->set_layouts, sizeof(alt_layouts));
++            alt_layouts[rs->root_descriptor_set] = alt_set;
++            memset(&pl_info, 0, sizeof(pl_info));
++            pl_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
++            pl_info.setLayoutCount = rs->graphics.num_set_layouts;
++            pl_info.pSetLayouts = alt_layouts;
++            if (mode == 2)
++            {
++                /* Same push layout, but leave the descriptor-buffer sets out of the fragment stage's view
++                 * is not expressible; instead drop all sets after the root descriptor set. */
++                pl_info.setLayoutCount = rs->root_descriptor_set + 1;
++                alt_layouts[rs->root_descriptor_set] = rs->vk_root_descriptor_layout;
++            }
++            if (VK_CALL(vkCreatePipelineLayout(device->vk_device, &pl_info, NULL, &alt_pl)) == VK_SUCCESS)
++            {
++                d = *desc;
++                d.layout = alt_pl;
++                RX580_TRY(mode == 0 ? "push UBO as a descriptor-buffer set" :
++                        mode == 1 ? "push UBO for vertex+fragment only" : "sets after the push set dropped");
++                VK_CALL(vkDestroyPipelineLayout(device->vk_device, alt_pl, NULL));
++            }
++            VK_CALL(vkDestroyDescriptorSetLayout(device->vk_device, alt_set, NULL));
++        }
++    }
++#undef RX580_TRY
++}
++
++/* RX 580 port: the AMD Windows driver for Polaris refuses (VK_ERROR_UNKNOWN) a graphics pipeline whose
++ * vertex shader reads the bindless heap's mutable binding as an array of uniform buffers (bindless CBVs)
++ * while the pixel shader reads the same binding too. Read as storage buffers, the same pipeline is
++ * accepted, and on AMD a uniform and a storage buffer descriptor are the same bytes in the heap. So when
++ * the driver refuses a pipeline as it is first made (the title's DXIL is still at hand then), compile
++ * its stages again with bindless CBVs as storage buffers and try once more. Pipelines the driver takes
++ * are not touched, so nothing else changes and no cache is invalidated.
++ * VKD3D_RX580_CBV_RETRY=0 turns it off. */
++static VkResult d3d12_rx580_retry_cbv_as_ssbo(struct d3d12_pipeline_state *state, VkPipelineCache vk_cache,
++        const VkGraphicsPipelineCreateInfo *desc, VkPipeline *pipeline)
++{
++    struct d3d12_graphics_pipeline_state *graphics = &state->graphics;
++    const struct vkd3d_vk_device_procs *vk_procs = &state->device->vk_procs;
++    VkPipelineShaderStageCreateInfo stages[VKD3D_MAX_SHADER_STAGES];
++    VkShaderModule modules[VKD3D_MAX_SHADER_STAGES] = {0};
++    struct vkd3d_shader_interface_info shader_interface;
++    struct vkd3d_shader_compile_arguments compile_args;
++    struct d3d12_device *device = state->device;
++    struct vkd3d_shader_code spirv;
++    struct vkd3d_shader_code dxbc;
++    VkGraphicsPipelineCreateInfo d;
++    unsigned int i, j, replaced = 0;
++    const char *env;
++    VkResult vr = VK_ERROR_UNKNOWN;
++
++    if ((env = getenv("VKD3D_RX580_CBV_RETRY")) && env[0] == '0')
++        return vr;
++    if (device->device_info.properties2.properties.vendorID != VKD3D_VENDOR_ID_AMD ||
++            (device->bindless_state.flags & VKD3D_BINDLESS_CBV_AS_SSBO) ||
++            desc->stageCount > VKD3D_MAX_SHADER_STAGES || !desc->pStages)
++        return vr;
++
++    memcpy(stages, desc->pStages, desc->stageCount * sizeof(*stages));
++
++    for (i = 0; i < desc->stageCount; i++)
++    {
++        for (j = 0; j < graphics->stage_count; j++)
++            if (graphics->cached_desc.bytecode_stages[j] == stages[i].stage)
++                break;
++        if (j == graphics->stage_count || !graphics->cached_desc.bytecode[j].BytecodeLength ||
++                !graphics->cached_desc.bytecode[j].pShaderBytecode)
++            continue;
++
++        dxbc.code = graphics->cached_desc.bytecode[j].pShaderBytecode;
++        dxbc.size = graphics->cached_desc.bytecode[j].BytecodeLength;
++        memset(&spirv, 0, sizeof(spirv));
++        d3d12_pipeline_state_init_shader_interface(state, device, stages[i].stage, &shader_interface);
++        shader_interface.flags |= VKD3D_SHADER_INTERFACE_BINDLESS_CBV_AS_STORAGE_BUFFER;
++        d3d12_pipeline_state_init_compile_arguments(state, device, stages[i].stage, &compile_args);
++        if (vkd3d_shader_compile_dxbc(&dxbc, &spirv, NULL, 0, &shader_interface, &compile_args) < 0)
++            goto done;
++        if (FAILED(d3d12_pipeline_state_create_shader_module(device, &modules[i], &spirv)))
++        {
++            vkd3d_shader_free_shader_code(&spirv);
++            goto done;
++        }
++        vkd3d_shader_free_shader_code(&spirv);
++        stages[i].module = modules[i];
++        vk_remove_struct(&stages[i], VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_MODULE_IDENTIFIER_CREATE_INFO_EXT);
++        replaced++;
++    }
++
++    if (replaced)
++    {
++        d = *desc;
++        d.pStages = stages;
++        vr = VK_CALL(vkCreateGraphicsPipelines(device->vk_device, vk_cache, 1, &d, NULL, pipeline));
++        WARN("RX580: pipeline the driver refused, made again with bindless CBVs as storage buffers -> vr %d.\n", vr);
++    }
++
++done:
++    for (i = 0; i < desc->stageCount; i++)
++        if (modules[i])
++            VK_CALL(vkDestroyShaderModule(device->vk_device, modules[i], NULL));
++    return vr;
++}
++
+ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_state *state,
+         const struct vkd3d_pipeline_key *key, const struct vkd3d_format *dsv_format, VkPipelineCache vk_cache,
+         VkGraphicsPipelineLibraryFlagsEXT library_flags, uint32_t *dynamic_state_flags)
+@@ -7026,15 +7358,38 @@ VkPipeline d3d12_pipeline_state_create_pipeline_variant(struct d3d12_pipeline_st
+ 
+     TRACE("Completed vkCreateGraphicsPipelines.\n");
+ 
++    if (vr < 0 && vr != VK_PIPELINE_COMPILE_REQUIRED && !key &&
++            d3d12_rx580_retry_cbv_as_ssbo(state, vk_cache, &pipeline_desc, &vk_pipeline) == VK_SUCCESS)
++        vr = VK_SUCCESS;
++
+     if (vr < 0)
+     {
+         ERR("Failed to create Vulkan graphics pipeline, vr %d.\n", vr);
+         d3d12_pipeline_state_log_graphics_state(state);
++        d3d12_rx580_probe_graphics(device, vk_cache, state->root_signature, &pipeline_desc);
++        d3d12_rx580_probe_variants(device, vk_cache, &pipeline_desc, graphics);
+ 
+         vk_pipeline = VK_NULL_HANDLE;
+         goto err;
+     }
+ 
++    if (getenv("VKD3D_RX580_LOGOK"))
++    {
++        uint64_t vs_hash = 0, ps_hash = 0;
++        for (i = 0; i < graphics->stage_count; i++)
++        {
++            if (graphics->stages[i].stage == VK_SHADER_STAGE_VERTEX_BIT)
++                vs_hash = graphics->code[i].meta.hash;
++            else if (graphics->stages[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT)
++                ps_hash = graphics->code[i].meta.hash;
++        }
++        ERR("RX580 OK rs %016"PRIx64" vs %016"PRIx64" ps %016"PRIx64" rt %u fmt0 %u dsv %#x depth %u samples %u attrs %zu\n",
++                state->root_signature->pso_compatibility_hash, vs_hash, ps_hash, graphics->rt_count,
++                graphics->rt_count ? graphics->rtv_formats[0] : 0,
++                graphics->dsv_format ? graphics->dsv_format->dxgi_format : 0,
++                graphics->ds_desc.depthTestEnable, graphics->ms_desc.rasterizationSamples, graphics->attribute_count);
++    }
++
+     if (feedback_info.pipelineStageCreationFeedbackCount)
+         vkd3d_report_pipeline_creation_feedback_results(&feedback_info);
+ 
+diff --git a/libs/vkd3d/vkd3d_private.h b/libs/vkd3d/vkd3d_private.h
+index 058cad17..516113c8 100644
+--- a/libs/vkd3d/vkd3d_private.h
++++ b/libs/vkd3d/vkd3d_private.h
+@@ -7018,6 +7018,7 @@ HRESULT vkd3d_load_vk_global_procs(struct vkd3d_vk_global_procs *procs,
+         PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr);
+ HRESULT vkd3d_load_vk_instance_procs(struct vkd3d_vk_instance_procs *procs,
+         const struct vkd3d_vk_global_procs *global_procs, VkInstance instance);
++void vkd3d_maintenance5_compat_install(struct vkd3d_vk_device_procs *procs);
+ HRESULT vkd3d_load_vk_device_procs(struct vkd3d_vk_device_procs *procs,
+         const struct vkd3d_vk_instance_procs *parent_procs, VkDevice device);
+ 
