@@ -3,6 +3,20 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 1.0.0-pre.5 (Vagenis580 — Fase D: Eliminação dos Shaders RayQuery e Ajuste de VRAM) ==
+- Correção crítica de artefatos roxos/quadrados e estouros brancos na RX 580:
+  - Em placas sem DXR 1.1 (`!has_inline_rt()`), o `shader_replace.rs` não injeta
+    mais os 64 shaders substitutos com `RayQuery` que o `vkd3d-proton` recusava
+    com `0x80070057` (`Requested rayquery but not exposed by device`).
+  - Os 5 shaders `.interface` de sombra (`CS_TraceShadowRays_*`) agora são
+    compilados em variante `no-rt/` (`-DLARP_NO_INLINE_RT=1`) onde cada raio
+    retorna *miss* limpo; os outros 59 caem para o tradutor nativo do `larp`
+    (sem `RayQuery`), executando todos os passes sem memória não-inicializada.
+  - Os 23 shaders substitutos sem Ray Tracing continuam ativos normalmente.
+- Orçamento de streaming (`stream_budget`) calibrado para 2560 MB por padrão
+  na RX 580 8 GB (antes `default` = 3977 MB do Series S), evitando transbordo
+  de 1 GB para a RAM compartilhada e reduzindo `VK_ERROR_DEVICE_LOST`.
+
 == 1.0.0-pre.4 (Vagenis580 — Fase C: Anti-Travadas e Novo Lançador) ==
 - Anti-travadas de compilação (LARP_COMPUTE_WAIT_MS=50):
   - Compute pipelines não-críticos agora esperam no máximo 50 ms por quadro

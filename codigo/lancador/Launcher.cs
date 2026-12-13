@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.4.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.4")]
+[assembly: AssemblyFileVersion("0.9.5.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.5")]
 
 namespace LarpRx580
 {
@@ -522,7 +522,7 @@ timecycle_quality = low
 
         sealed class Options
         {
-            public string Console = "series-s", FrameRate = "30", StreamBudget = "default", Language = "auto",
+            public string Console = "series-s", FrameRate = "30", StreamBudget = "2560", Language = "auto",
                 MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", GpuFaultDebug = "off";
 
             public static Options Read(string file, out string error)

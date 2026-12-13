@@ -3,6 +3,19 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.5 (Vagenis580 — Phase D: Non-RT Shader Gating & VRAM Budget Fix) ==
+- Critical fix for purple/magenta artifacts, blocky squares, and white blowouts on RX 580:
+  - On GPUs without DXR 1.1 inline ray queries (`!has_inline_rt()`), `shader_replace.rs`
+    no longer injects the 64 `RayQuery` replacement shaders that `vkd3d-proton`
+    rejected with `0x80070057` (`Requested rayquery but not exposed by device`).
+  - The 5 `.interface` shadow-ray shaders (`CS_TraceShadowRays_*`) now ship with
+    compiled `no-rt/` variants (`-DLARP_NO_INLINE_RT=1`) returning clean misses;
+    the other 59 fall back to `larp`'s translator (zero `RayQuery`), so lighting,
+    probe, and reflection passes execute cleanly instead of leaving stale VRAM.
+  - All 23 non-RT replacement shaders remain active.
+- Lowered default `stream_budget` from `default` (3977 MB Series S) to `2560 MB`
+  for RX 580 8 GB to prevent ~1 GB PCIe shared-RAM spill and `VK_ERROR_DEVICE_LOST`.
+
 == 1.0.0-pre.4 (Vagenis580 — Phase C: Anti-Stutter & Custom Launcher) ==
 - Anti-freeze compute shader compilation cap (LARP_COMPUTE_WAIT_MS=50):
   - Non-critical compute pipelines wait at most 50 ms per frame and finish

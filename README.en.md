@@ -4,7 +4,7 @@
 
 **Dedicated AMD Radeon RX 580 8 GB (Polaris) continuation, forked from [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) and built on [larpcity/larp](https://github.com/larpcity/larp).**
 
-> **Current version:** pre-release **`v1.0.0-pre.4`** (`Vagenis580` branch, independent SemVer track toward `1.0.0`).
+> **Current version:** pre-release **`v1.0.0-pre.5`** (`Vagenis580` branch, independent SemVer track toward `1.0.0`).
 > **No game files are included.** You must supply your own legitimate Xbox Series copy (build `1.0.2.1`).
 
 ---
@@ -14,12 +14,12 @@
 ### Stack & Upstream Base
 | Component | Base | `Vagenis580` Changes |
 |---|---|---|
-| **Core (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — mesh shader emulation, Polaris `WaveSize(64)` clamping, `ambient_safe`, 50 ms non-culling compute wait cap (`LARP_COMPUTE_WAIT_MS`), mesh-emulation pass-through in `require_shader_caps`. |
+| **Core (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — mesh shader emulation, Polaris `WaveSize(64)` clamping, non-RT `RayQuery` replacement gating + `no-rt/` builds, `ambient_safe`, 50 ms non-culling compute wait cap (`LARP_COMPUTE_WAIT_MS`). |
 | **D3D12 → Vulkan** | `vkd3d-proton` `v3.2` (`16ff748b`) | [codigo/vkd3d-proton-rx580.patch](codigo/vkd3d-proton-rx580.patch) — `VK_KHR_maintenance5/6` compat layer with dynamic batch allocation (>64 pipelines), re-hook recursion guard in `vkd3d_maintenance5_compat_install`, CBV→SSBO retry. |
 | **Swapchain** | `DXVK 2.6.2` (`dxgi.dll`) | Unmodified. |
 | **Launcher (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — redesigned Charcoal & Cinnabar flat UI (simple Home for newcomers, complete RX 580 controls in Options), updater pointed at `JhonyGoncalves/Vagenis580`. |
 
-### Key Milestones (Phases A → C)
+### Key Milestones (Phases A → D)
 1. **Phase A (`v1.0.0-pre.2`) — `v1.3.1` Rebase & <10 GB VRAM Stability:**
    - Rebased from `v1.2.4` (`1c9c236d`) onto `release/amd-v1.3.1` (`87f901788e88`), enabling **`LARP_RESIDENCY_ALIAS_POOL=1`** by default (mitigates <10 GB VRAM FPS collapse; verified `433 MB` shared alias pool on RX 580 2048SP).
    - Reduced default `LARP_MESH_BANK_MB` from `192` to **`128 MB` per bank** (`256 MB` total instead of `384 MB` → **-128 MB fixed VRAM**).
@@ -31,6 +31,10 @@
 3. **Phase C (`v1.0.0-pre.4`) — Anti-Freeze Compute Cap & Custom `Vagenis580` Launcher:**
    - Added **`LARP_COMPUTE_WAIT_MS=50`** in `crates/larp-gpu/src/pipeline/make.rs` to cap non-culling compute shader waits at 50 ms (eliminates 4–11 s freezes on Polaris while still waiting for `Cull`/`Visib`/`Occlusion`/`Skin`/`Indirect`/`Bake` shaders).
    - Redesigned the `Vagenis580` launcher with a flat Charcoal & Cinnabar design system, keeping first-time setup effortless while exposing every RX 580 tuning knob in Options.
+4. **Phase D (`v1.0.0-pre.5`) — Non-RT `RayQuery` Shader Gating & VRAM Budget Calibration:**
+   - **Fixed root cause of purple/magenta artifacts, blocky squares, and white blowouts:** on GPUs without DXR 1.1 (`!crate::rt::has_inline_rt()`), `crates/larp-gpu/src/shader_replace.rs` no longer injects the 64 `RayQuery` replacement shaders that `vkd3d-proton` rejected with `0x80070057` (`Requested rayquery but not exposed by device`).
+   - **Compiled `no-rt/` shadow-ray variants in `apps/larp/build.rs`:** the 5 `.interface` shaders (`CS_TraceShadowRays_*`) now use `-DLARP_NO_INLINE_RT=1` via `trace_shadow_rays.hlsli`, the other 59 fall back cleanly to `larp`'s translator (zero `RayQuery`), and all 23 non-RT replacement shaders stay active.
+   - **Calibrated default `stream_budget = 2560` MB** (down from Series S `3977 MB`) to stop ~1 GB PCIe shared-RAM spill and reduce `VK_ERROR_DEVICE_LOST` on 8 GB RX 580 cards.
 
 ---
 
@@ -38,7 +42,7 @@
 
 - **Less VRAM pressure and smoother sessions:** The RX 580 only has 8 GB of VRAM. Rebasing to `larp v1.3.1` brings the shared residency pool that prevents severe FPS drops on 8 GB cards, shrinking the mesh scratch buffer frees **128 MB** of VRAM right away, and silencing redundant driver warnings stops the launcher from writing 20+ MB of log spam to your drive every 10 minutes.
 - **No more 4–11 second freezes when exploring:** AMD's Polaris driver takes several seconds to compile new compute shaders. `Vagenis580` now waits at most **50 ms** for non-critical compute shaders and lets them finish in the background, while still waiting for visibility/culling shaders so trees and buildings don't pop out.
-- **Cleaner lighting and fewer screen artifacts:** Without hardware Ray Tracing, `NaN/Inf` values could poison room lighting or 3D fog into white screens or neon blocks. `ambient.rs` now sanitizes those values and scales depth coordinates accurately for half-res reflections, and 67 shaders that previously failed `WaveSize(32)` validation now run natively in `WaveSize(64)`.
+- **Cleaner lighting and no more rejected RayQuery shaders:** Because the RX 580 has no hardware Ray Tracing, 64 replacement shaders using `RayQuery` were being rejected by `vkd3d-proton`, leaving lighting and reflection buffers uninitialized (causing magenta patches, blocky ground squares, and white-screen exposure blowouts). `v1.0.0-pre.5` gates those replacements on non-RT GPUs and ships clean `no-rt/` shadow-ray builds, alongside the `ambient.rs` `NaN/Inf` fixes, `WaveSize(64)` guards, and a tuned `2560 MB` default `stream_budget` to stop VRAM from spilling into system RAM.
 - **Easy for newcomers, full control for tinkerers:** Pick your game folder and click **Play** on the clean Home screen — or open **Options** to tune `stream_budget`, mesh bank size (`96`/`128`/`192 MB`), full UAV barriers, the 50 ms compute cap, and GPU fault diagnostics.
 
 ## Licenses & Credits

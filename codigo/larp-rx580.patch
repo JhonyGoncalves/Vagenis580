@@ -1,16 +1,96 @@
-﻿diff --git a/apps/larp/build.rs b/apps/larp/build.rs
-index 04917d0..9308198 100644
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index 04917d0..e2d08d8 100644
 --- a/apps/larp/build.rs
 +++ b/apps/larp/build.rs
-@@ -182,6 +182,8 @@ fn compile(
+@@ -173,6 +173,7 @@ fn compile(
+     profile: &str,
+     heap_size: Option<u32>,
+     opt_flag: &str,
++    no_rt: bool,
+ ) -> Result<(), String> {
+     let part = to.with_extension("dxil.part");
+     let mut command = Command::new(dxc);
+@@ -182,6 +183,13 @@ fn compile(
          // 1.9, and the DXIL it emits is what every existing replacement uses.
          command.arg(format!("-DLARP_VIEW_HEAP_SIZE={size}u"));
      }
++    if no_rt {
++        // Vagenis580 (RX 580 Polaris): non-RT build of CS_TraceShadowRays_* (.interface shaders)
++        // where every ray misses and no RayQuery or acceleration structure view is emitted.
++        command.args(["-DLARP_NO_INLINE_RT=1", "-DRaytracingAccelerationStructure=ByteAddressBuffer"]);
++    }
 +    // Vagenis580 (RX 580 Polaris): replacement shaders must not hard-require WaveSize(32).
 +    command.arg("-DLARP_WAVE32_ANY_WAVE=1");
      let run = command
          .arg(from)
          .arg("-Fo")
+@@ -257,7 +265,7 @@ fn replacements() {
+         include = include.max(modified(&compiler));
+     }
+     let mut failed: Vec<String> = Vec::new();
+-    let mut jobs: Vec<(&Path, PathBuf, &'static str, Option<u32>, &'static str)> = Vec::new();
++    let mut jobs: Vec<(&Path, PathBuf, &'static str, Option<u32>, &'static str, bool)> = Vec::new();
+     for path in &files {
+         let (Some(name), Some(kind)) =
+             (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
+@@ -293,27 +301,35 @@ fn replacements() {
+             continue;
+         }
+         let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+-        let uses_layout = source.lines().any(|line| {
+-            line.trim_start().starts_with("#include") && line.contains("view_heap_layout.hlsli")
++        let uses_trace_shadow_rays = source.lines().any(|line| {
++            line.trim_start().starts_with("#include") && line.contains("trace_shadow_rays.hlsli")
+         });
++        let uses_layout = uses_trace_shadow_rays
++            || source.lines().any(|line| {
++                line.trim_start().starts_with("#include") && line.contains("view_heap_layout.hlsli")
++            });
+         let needs_nvidia_od = name == "191ecaed66eea3b1.compute";
+-        let variants: Vec<(PathBuf, Option<u32>, &str)> = [
+-            (out.clone(), uses_layout.then_some(1_000_000), "-O3"),
++        let variants: Vec<(PathBuf, Option<u32>, &str, bool)> = [
++            (out.clone(), uses_layout.then_some(1_000_000), "-O3", false),
+         ]
+         .into_iter()
+-        .chain(uses_layout.then(|| (out.join("heap-2097152"), Some(2_097_152), "-O3")))
+-        .chain(needs_nvidia_od.then(|| (out.join("nvidia-od"), uses_layout.then_some(1_000_000), "-Od")))
++        .chain(uses_layout.then(|| (out.join("heap-2097152"), Some(2_097_152), "-O3", false)))
++        .chain(needs_nvidia_od.then(|| (out.join("nvidia-od"), uses_layout.then_some(1_000_000), "-Od", false)))
+         .chain((needs_nvidia_od && uses_layout).then(|| {
+-            (out.join("nvidia-od").join("heap-2097152"), Some(2_097_152), "-Od")
++            (out.join("nvidia-od").join("heap-2097152"), Some(2_097_152), "-Od", false)
++        }))
++        .chain(uses_trace_shadow_rays.then(|| (out.join("no-rt"), Some(1_000_000), "-O3", true)))
++        .chain(uses_trace_shadow_rays.then(|| {
++            (out.join("no-rt").join("heap-2097152"), Some(2_097_152), "-O3", true)
+         }))
+         .collect();
+-        for (dir, heap_size, opt_flag) in variants {
++        for (dir, heap_size, opt_flag, no_rt) in variants {
+             std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+             let to = dir.join(format!("{name}.dxil"));
+             if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
+                 continue;
+             }
+-            jobs.push((path.as_path(), to, profile, heap_size, opt_flag));
++            jobs.push((path.as_path(), to, profile, heap_size, opt_flag, no_rt));
+         }
+     }
+     if !jobs.is_empty() {
+@@ -328,10 +344,10 @@ fn replacements() {
+                 scope.spawn(|| {
+                     loop {
+                         let index = next.fetch_add(1, Ordering::Relaxed);
+-                        let Some(&(from, ref to, profile, heap_size, opt_flag)) = jobs.get(index) else {
++                        let Some(&(from, ref to, profile, heap_size, opt_flag, no_rt)) = jobs.get(index) else {
+                             break;
+                         };
+-                        if let Err(e) = compile(&compiler, from, to, profile, heap_size, opt_flag) {
++                        if let Err(e) = compile(&compiler, from, to, profile, heap_size, opt_flag, no_rt) {
+                             compile_failed.lock().unwrap().push((index, e));
+                         }
+                     }
 diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
 index c1583fe..f0d7914 100644
 --- a/apps/larp/src/translate.rs
@@ -2387,7 +2467,7 @@ index 55a58a2..0397db9 100644
  mod effects_tests {
      use super::{EFFECTS, effects_beside};
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index c04e83d..ce80c7d 100644
+index c04e83d..7479889 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -2767,6 +2767,11 @@ fn require_shader_caps(device: &ID3D12Device) {
@@ -2402,15 +2482,19 @@ index c04e83d..ce80c7d 100644
              // The log is the process' stderr, so this one line reaches both.
              tracing::error!(
                  "{}",
-@@ -3278,6 +3283,7 @@ fn create() -> windows::core::Result<Host> {
+@@ -3278,7 +3283,11 @@ fn create() -> windows::core::Result<Host> {
                  "host device: wave lanes"
              );
              larp_shader::emit::set_host_max_wave(effective_wave);
 +            larp_shader::emit::set_host_min_wave(o1.WaveLaneCountMin);
          }
++        larp_shader::emit::sites::set_host_inline_rt(
++            raytracing_tier(&device).is_some_and(|t| t >= 11),
++        );
          let messages = debug
              .then(|| device.cast::<ID3D12InfoQueue>().ok())
-@@ -3597,6 +3603,8 @@ pub(crate) struct HostList {
+             .flatten();
+@@ -3597,6 +3606,8 @@ pub(crate) struct HostList {
      /// texture the list names alive until it is reset, even if the title
      /// releases the resource first.
      named: Mutex<FastMap<usize, Named>>,
@@ -2419,7 +2503,7 @@ index c04e83d..ce80c7d 100644
      /// The layouts the list's title barriers leave their textures in, in
      /// recorded order: host copy, subresource range, host layout. Applied
      /// to the textures when the list is submitted
-@@ -15344,7 +15352,13 @@ impl Meter {
+@@ -15344,7 +15355,13 @@ impl Meter {
              self.caption = Some(buffer);
          }
          let Some(caption) = &self.caption else { return };
@@ -4095,6 +4179,105 @@ index 3b7af98..22e0cb2 100644
  fn translation(
      container: &[u8],
      id: &'static str,
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index 4baa3f6..b66cbda 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -166,6 +166,8 @@ struct File {
+     wide: Option<Box<File>>,
+     /// Sidecar `-Od` build for drivers whose compiler OOMs on the `-O3` binary.
+     od: Option<Box<File>>,
++    /// Non-RT build (`no-rt/`) for GPUs without DXR 1.1 inline ray queries (e.g. RX 580 Polaris).
++    no_rt: Option<Box<File>>,
+ }
+ 
+ /// The usable files of the folder, or why the folder was not read.
+@@ -226,7 +228,7 @@ fn folder_identity(dir: &Path) -> [u8; 32] {
+         hash.update(bytes);
+     };
+     part(dir.as_os_str().as_encoded_bytes());
+-    for sub in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152"] {
++    for sub in ["", "heap-2097152", "nvidia-od", "nvidia-od/heap-2097152", "no-rt", "no-rt/heap-2097152"] {
+         let at = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
+         let Ok(entries) = std::fs::read_dir(&at) else {
+             part(format!("{sub}: none").as_bytes());
+@@ -304,9 +306,36 @@ fn pick_heap_variant<'a>(hash: &str, stage: &str, file: &'a File) -> Option<&'a
+     Some(file)
+ }
+ 
++/// Whether a replacement shader requires DXR 1.1 inline ray queries / acceleration structures.
++fn uses_inline_rt(file: &File) -> bool {
++    !file.views.is_empty() || file.heap || file.bindings.iter().any(|b| b.structure)
++}
++
++/// Picks the RT-compatible variant for the host GPU. On GPUs without DXR 1.1
++/// inline ray queries (e.g. AMD RX 580 Polaris), RT replacement shaders either
++/// use their `no-rt/` build (for `.interface` shaders that do not translate) or
++/// are skipped so the translator emits clean rays-always-miss DXIL instead of
++/// failing pipeline creation with `Requested rayquery but not exposed by device`.
++fn pick_rt_variant<'a>(hash: &str, stage: &str, base: &'a File) -> Option<&'a File> {
++    if uses_inline_rt(base) && crate::host::host().is_some() && !crate::rt::has_inline_rt() {
++        if let Some(no_rt) = base.no_rt.as_deref() {
++            return Some(no_rt);
++        }
++        tracing::debug!(
++            hash,
++            stage,
++            "shader replacement skipped without host inline ray tracing; the translation is used"
++        );
++        return None;
++    }
++    Some(base)
++}
++
+ /// The usable file for program `hash` of `stage`.
+ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+-    entry(hash, stage).and_then(|f| pick_heap_variant(hash, stage, f))
++    entry(hash, stage)
++        .and_then(|f| pick_rt_variant(hash, stage, f))
++        .and_then(|f| pick_heap_variant(hash, stage, f))
+ }
+ 
+ /// Reads the folder, once. Called at the start of `larp run` and
+@@ -594,6 +623,21 @@ fn attach_variants(dir: &Path, files: &mut HashMap<(String, &'static str), File>
+             .map(Box::new);
+             file.od = Some(Box::new(od));
+         }
++        if let Some(mut no_rt) = load_variant(&dir.join("no-rt").join(&fname), file, "no-rt", refused) {
++            no_rt.views.clear();
++            no_rt.heap = false;
++            if let Some(mut wide) = load_variant(
++                &dir.join("no-rt").join("heap-2097152").join(&fname),
++                file,
++                "no-rt wide",
++                refused,
++            ) {
++                wide.views.clear();
++                wide.heap = false;
++                no_rt.wide = Some(Box::new(wide));
++            }
++            file.no_rt = Some(Box::new(no_rt));
++        }
+     }
+ }
+ 
+@@ -807,6 +851,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
+         interface: None,
+         wide: None,
+         od: None,
++        no_rt: None,
+     };
+     Ok(((hash, stage), file))
+ }
+@@ -1022,7 +1067,7 @@ fn initialized_nvidia_shadow_info<T>(
+ /// usable one, in place of `host`'s code, with the structure views it
+ /// declares added to the interface. The file's path when it did.
+ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static Path> {
+-    let base = entry(hash, stage)?;
++    let base = pick_rt_variant(hash, stage, entry(hash, stage)?)?;
+     let o3_variant = pick_heap_variant(hash, stage, base);
+     let od_variant = base.od.as_deref().and_then(|f| pick_heap_variant(hash, stage, f));
+     let env = std::env::var("LARP_NVIDIA_SHADOW_REPLACE").ok();
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
 index c643bc9..298e9a5 100644
 --- a/crates/larp-hle/src/mousehook.rs
@@ -4774,6 +4957,34 @@ index f81245f..25c015f 100644
          });
          let hash = [0u8; 20];
          let psg1 = container::signature(&self.prims, false);
+diff --git a/crates/larp-shader/src/emit/sites.rs b/crates/larp-shader/src/emit/sites.rs
+index 3a30a46..41ee310 100644
+--- a/crates/larp-shader/src/emit/sites.rs
++++ b/crates/larp-shader/src/emit/sites.rs
+@@ -63,10 +63,23 @@ use crate::ir::{EXEC, Inst, Program, Reg};
+ mod plan;
+ pub(crate) use plan::note;
+ 
++static HOST_INLINE_RT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++
++/// Records whether the host GPU supports DXR 1.1 inline ray queries.
++/// On GPUs without DXR (e.g. AMD RX 580 Polaris), disabling site substitution
++/// lets the translator emit the original BVH walk (which lowers to rays-always-miss)
++/// instead of `RayQuery` opcodes rejected by `vkd3d-proton`.
++pub fn set_host_inline_rt(supported: bool) {
++    HOST_INLINE_RT.store(supported, std::sync::atomic::Ordering::Relaxed);
++}
++
+ /// `p`, the program in `c`, with its sites substituted when it is listed in
+ /// [`TABLE`] and every check passes; non-listed programs return `None` before
+ /// entering [`plan`].
+ pub fn substituted(c: &crate::Container, native: &crate::NativeProgram, p: &Program) -> Option<Program> {
++    if !HOST_INLINE_RT.load(std::sync::atomic::Ordering::Relaxed) {
++        return None;
++    }
+     if !listed(super::by_hash::hash(c)) {
+         return None;
+     }
 diff --git a/shaders/replace/002e93a6cc2aa355.compute.hlsl b/shaders/replace/002e93a6cc2aa355.compute.hlsl
 index 322fcda..423fb92 100644
 --- a/shaders/replace/002e93a6cc2aa355.compute.hlsl
@@ -6507,6 +6718,28 @@ index 30746d8..cdad185 100644
  [numthreads(32, 1, 1)]
  void main(SPIRV_Cross_Input stage_input)
  {
+diff --git a/shaders/replace/trace_shadow_rays.hlsli b/shaders/replace/trace_shadow_rays.hlsli
+index 66af53d..053ec6d 100644
+--- a/shaders/replace/trace_shadow_rays.hlsli
++++ b/shaders/replace/trace_shadow_rays.hlsli
+@@ -615,6 +615,9 @@ ShadowRaysHit shadow_rays_trace_at(RaytracingAccelerationStructure scene, float3
+                                    float tmax, ShadowRaysPass p, SamplerState s0, uint kind, float bound)
+ {
+     ShadowRaysHit h = shadow_rays_miss(tmax);
++#ifdef LARP_NO_INLINE_RT
++    return h;
++#else
+     float t0 = max(tmin, 0.0f);
+     if (!(t0 < tmax) || isnan(tmin) || any(isnan(origin)) || any(isnan(direction)))
+     {
+@@ -663,6 +666,7 @@ ShadowRaysHit shadow_rays_trace_at(RaytracingAccelerationStructure scene, float3
+         h.kind = q.CommittedTriangleFrontFace() ? 254u : 255u;
+     }
+     return h;
++#endif
+ }
+ 
+ // A walk entered with hit kind 0 (the four programs above).
 diff --git a/shaders/replace/wave32_on_64.hlsli b/shaders/replace/wave32_on_64.hlsli
 new file mode 100644
 index 0000000..c405fa2
