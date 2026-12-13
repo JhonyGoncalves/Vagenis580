@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.5.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.5")]
+[assembly: AssemblyFileVersion("0.9.6.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.6")]
 
 namespace LarpRx580
 {
@@ -273,6 +273,9 @@ timecycle_quality = low
             Get<RadioButton>("OptFaultOn").Checked += (s, e) => { if (!loading) { options.GpuFaultDebug = "on"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptComputeCap50").Checked += (s, e) => { if (!loading) { options.ComputeWaitMs = "50"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptComputeCapOff").Checked += (s, e) => { if (!loading) { options.ComputeWaitMs = "0"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDimDefault").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "default"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDim2048").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "2048"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDim1024").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "1024"; SaveOptions(); ShowOptions(); } };
 
             options = Options.Read(Path.Combine(root, "options.ini"), out var optionsError);
             ShowOptions();
@@ -386,6 +389,9 @@ timecycle_quality = low
             Get<RadioButton>("OptFaultOn").IsChecked = options.GpuFaultDebug == "on";
             Get<RadioButton>("OptComputeCap50").IsChecked = options.ComputeWaitMs == "50";
             Get<RadioButton>("OptComputeCapOff").IsChecked = options.ComputeWaitMs == "0";
+            Get<RadioButton>("OptTexDimDefault").IsChecked = options.MaxTexDim == "default";
+            Get<RadioButton>("OptTexDim2048").IsChecked = options.MaxTexDim == "2048";
+            Get<RadioButton>("OptTexDim1024").IsChecked = options.MaxTexDim == "1024";
             loading = false;
         }
 
@@ -523,7 +529,7 @@ timecycle_quality = low
         sealed class Options
         {
             public string Console = "series-s", FrameRate = "30", StreamBudget = "2560", Language = "auto",
-                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", GpuFaultDebug = "off";
+                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", GpuFaultDebug = "off";
 
             public static Options Read(string file, out string error)
             {
@@ -546,6 +552,7 @@ timecycle_quality = low
                     else if (key == "mesh_bank_mb" && (value == "96" || value == "128" || value == "192")) o.MeshBankMb = value;
                     else if (key == "mesh_barrier" && (value == "default" || value == "full")) o.MeshBarrier = value;
                     else if (key == "compute_wait_ms" && (value == "50" || value == "0")) o.ComputeWaitMs = value;
+                    else if (key == "max_tex_dim" && (value == "default" || value == "2048" || value == "1024")) o.MaxTexDim = value;
                     else if (key == "gpu_fault_debug" && (value == "off" || value == "on")) o.GpuFaultDebug = value;
                     else error = error ?? L.T("Linha {0} não vale: \"{1}\".", n, raw.Trim());
                 }
@@ -568,7 +575,7 @@ timecycle_quality = low
                 "; gpu_fault_debug: off ou on (ativa VKD3D_CONFIG=fault para diagnosticar travamentos da GPU).\r\n" +
                 "\r\nconsole = " + Console + "\r\nframe_rate = " + FrameRate + "\r\nstream_budget = " + StreamBudget +
                 "\r\nlanguage = " + Language + "\r\nmesh_bank_mb = " + MeshBankMb +
-                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
+                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\nmax_tex_dim = " + MaxTexDim + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
         }
 
         void SaveOptions()
@@ -720,7 +727,7 @@ timecycle_quality = low
                 ("LARP_PIPELINE_WAIT_MS", "20"),
                 ("LARP_PIPELINE_DROP_LATE", "1"),
                 ("LARP_AMBIENT", "0.8"),
-                ("LARP_AMBIENT_HOLD", "0.25"),
+                ("LARP_AMBIENT_HOLD", "0.65"),
                 ("LARP_EXPOSURE", "0.5"),
                 // Ray-tracing passes left out leave their images with stale memory: colour specks
                 // and a white screen at the start (2026-12-09). Kept (0); a core without it ignores it.
@@ -740,6 +747,7 @@ timecycle_quality = low
             foreach (var (k, v) in set) env[k] = v;
             if (options.MeshBarrier == "full") env["LARP_MESH_BARRIER"] = "full";
             if (options.ComputeWaitMs != "0") env["LARP_COMPUTE_WAIT_MS"] = options.ComputeWaitMs;
+            if (options.MaxTexDim != "default") env["LARP_MAX_TEX_DIM"] = options.MaxTexDim;
             if (options.GpuFaultDebug == "on") env["VKD3D_CONFIG"] = "fault";
             return env;
         }

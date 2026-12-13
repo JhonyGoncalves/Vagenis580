@@ -3,6 +3,24 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.6 (Vagenis580 — Phase E: Wave64 Tile Fix, Native BFE & Streamed Texture Cap) ==
+- Eliminated 16×16 rectangular lighting/shading tiles on RX 580 (Polaris Wave64):
+  - Added 32-lane half-wave helpers to `wave32_on_64.hlsli` for
+    `WaveActiveCountBits`, `WavePrefixCountBits`, `WaveActiveAnyTrue`,
+    `WaveActiveMax`, and `WaveActiveBitOr` (fixes `b8f3f7979d6bbc50`
+    `CS_WriteRasterClassificationResults` tile indexing on Wave64).
+  - Restored native Wave64 on 4 volumetric/underwater shaders
+    (`6871d6e4b3ac9a10`, `926c46bab3b86bd6`, `a10179ab7eda0dc3`,
+    `136986812880cead`) that already scale via `WaveGetLaneCount()`.
+- Polaris GPU throughput & VRAM headroom:
+  - Lowered `v_bfe_u32/i32` and `s_bfe_u32/i32` to native 1-op DXIL `Ubfe`/`Ibfe`
+    (maps directly to GCN 4 `V_BFE` hardware instructions across all shaders).
+  - Added `LARP_MAX_TEX_DIM` streamed mip ceiling in `mips.rs` (default `2048` px
+    for RX 580 8 GB, configurable `Original / 2048 px / 1024 px` in Launcher
+    Options) to cut VRAM pressure and prevent shared-RAM spill.
+- Smoother shadow adaptation on camera pan:
+  - Raised `LARP_AMBIENT_HOLD` from `0.25` to `0.65` in the launcher.
+
 == 1.0.0-pre.5 (Vagenis580 — Phase D: Non-RT Shader Gating & VRAM Budget Fix) ==
 - Critical fix for purple/magenta artifacts, blocky squares, and white blowouts on RX 580:
   - On GPUs without DXR 1.1 inline ray queries (`!has_inline_rt()`), `shader_replace.rs`

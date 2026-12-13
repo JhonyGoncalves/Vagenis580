@@ -623,6 +623,15 @@
                   </StackPanel>
                 </Border>
                 <TextBlock Text="Limita a espera de compute shaders não-críticos a 50 ms (evita travadas de 4+ s na Polaris; culling continua esperando)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
+                <TextBlock Text="Limite de resolução de texturas (LARP_MAX_TEX_DIM)" Style="{StaticResource Label}"/>
+                <Border Style="{StaticResource SegGroup}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="OptTexDimDefault" Style="{StaticResource Seg}" GroupName="optTexDim" Content="Original"/>
+                    <RadioButton x:Name="OptTexDim2048" Style="{StaticResource Seg}" GroupName="optTexDim" Content="2048 px (RX 580)"/>
+                    <RadioButton x:Name="OptTexDim1024" Style="{StaticResource Seg}" GroupName="optTexDim" Content="1024 px (máx. folga)"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="Limita o tamanho máximo dos mips de texturas streaming para manter os 8 GB da RX 580 sem vazar para a RAM compartilhada." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
                 <TextBlock Text="Diagnóstico de falha da GPU (VKD3D_CONFIG=fault)" Style="{StaticResource Label}"/>
                 <Border Style="{StaticResource SegGroup}">
                   <StackPanel Orientation="Horizontal">

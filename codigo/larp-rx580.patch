@@ -3137,6 +3137,171 @@ index 58a0009..b453d4d 100644
      const GPU_TIMESTAMP: u32 = 1;
      const SYSTEM_TIMESTAMP: u32 = 2;
      let what = match flags {
+diff --git a/crates/larp-gpu/src/mips.rs b/crates/larp-gpu/src/mips.rs
+index 34a7edc..6908e9e 100644
+--- a/crates/larp-gpu/src/mips.rs
++++ b/crates/larp-gpu/src/mips.rs
+@@ -228,13 +228,99 @@
+ 
+ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+-use std::sync::{Arc, Mutex};
++use std::sync::{Arc, Mutex, OnceLock};
+ 
+ use windows::Win32::Graphics::Direct3D12::*;
+ 
+ use crate::descriptor::View;
+ use crate::texevents::{Hosted, Shape};
+ 
++const MIN_MAX_TEX_DIM: u32 = 64;
++
++fn parse_max_tex_dim(raw: &str) -> u32 {
++    let trimmed = raw.trim();
++    if trimmed.is_empty()
++        || matches!(
++            trimmed.to_ascii_lowercase().as_str(),
++            "0" | "off" | "none" | "unlimited" | "uncapped"
++        )
++    {
++        return 0;
++    }
++    trimmed
++        .parse::<u32>()
++        .ok()
++        .filter(|&v| v > 0)
++        .map_or(0, |v| v.max(MIN_MAX_TEX_DIM))
++}
++
++/// Optional streamed mip dimension ceiling (`LARP_MAX_TEX_DIM`, off by default).
++/// When enabled, requests that would load mips larger than this edge in pixels
++/// are clamped down the mip chain while skipping finer mip detiling.
++fn max_tex_dim() -> u32 {
++    static MAX: OnceLock<u32> = OnceLock::new();
++    *MAX.get_or_init(|| {
++        let cap = std::env::var("LARP_MAX_TEX_DIM")
++            .ok()
++            .map_or(0, |raw| parse_max_tex_dim(&raw));
++        if cap > 0 {
++            tracing::info!(
++                max_dim = cap,
++                "mip handles: opting into streamed mip dimension cap (LARP_MAX_TEX_DIM={cap})"
++            );
++        }
++        cap
++    })
++}
++
++/// Computes the clamped starting mip level for a texture when `max_dim > 0`.
++#[allow(clippy::too_many_arguments)]
++fn clamped_first_mip(
++    width: u32,
++    height: u32,
++    mips: u32,
++    requested_first: u32,
++    max_dim: u32,
++    cpu_read: bool,
++    shifted: bool,
++    is_3d: bool,
++) -> u32 {
++    if max_dim == 0 || cpu_read || shifted || is_3d || mips <= 1 {
++        return requested_first;
++    }
++    let mut first = requested_first.min(mips.saturating_sub(1));
++    while first + 1 < mips {
++        let w = width.checked_shr(first).unwrap_or(0).max(1);
++        let h = height.checked_shr(first).unwrap_or(0).max(1);
++        if w <= max_dim && h <= max_dim {
++            break;
++        }
++        first += 1;
++    }
++    first
++}
++
++fn effective_first(r: &Record, requested_first: u32) -> u32 {
++    let max_dim = max_tex_dim();
++    if max_dim == 0 {
++        return requested_first;
++    }
++    let Some(shape) = crate::texevents::handle_shape(&r.key, 0) else {
++        return requested_first;
++    };
++    let d = &shape.layout().desc;
++    clamped_first_mip(
++        d.width,
++        d.height,
++        d.mips,
++        requested_first,
++        max_dim,
++        r.range.cpu_read,
++        r.range.shifted,
++        d.dimension == larp_formats::texture::Dimension::Tex3d,
++    )
++}
++
+ /// The bit every handle has set and no address has.
+ pub const HANDLE: u64 = 1 << 62;
+ 
+@@ -633,9 +719,11 @@ pub fn hand_out(range: &Range) -> u64 {
+         cpu_image: None,
+         loaded: None,
+     };
++    let first = effective_first(&record, range.first);
++    record.target = first;
+     let mips = levels_of(&record);
+     with_mips(|m| {
+-        open_change(&mut m.store, &mut record, range.first, (range.first, mips.max(range.first)));
++        open_change(&mut m.store, &mut record, first, (first, mips.max(first)));
+         insert(m, record)
+     })
+ }
+@@ -692,6 +780,7 @@ pub fn set_levels(handle: u64, first: u32) {
+             return premise(kind, || format!("set_levels({handle:#x}, {first})"));
+         }
+         let Ok(r) = record_in(&mut m.slots, handle) else { return };
++        let first = effective_first(r, first);
+         let before = r.target;
+         add(if first < before { GROWN } else { SHRUNK }, 1);
+         open_change(&mut m.store, r, first, (first, before.max(first)));
+@@ -704,7 +793,15 @@ pub fn set_levels(handle: u64, first: u32) {
+ /// before ([`read_into`] counts it).
+ pub fn wants_reads(handle: u64) -> bool {
+     with_mips(|m| match mip_record(m, handle) {
+-        Ok(r) => kept_check() || !r.changes.back().is_some_and(|c| !c.issued && c.found),
++        Ok(r) => {
++            kept_check()
++                || !r.changes.back().is_some_and(|c| {
++                    !c.issued
++                        && (c.found
++                            || (c.new.0 >= c.new.1
++                                && r.shown.as_ref().is_some_and(|(shown, ..)| *shown == c.first)))
++                })
++        }
+         Err(_) => true,
+     })
+ }
+@@ -1045,7 +1142,9 @@ pub fn landed(into: Destination, ok: bool) {
+         let cpu = r.range.cpu_read;
+         let origin = (r.range.kind, r.range.shifted);
+         let c = r.changes.iter_mut().find(|c| c.id == id)?;
+-        if let (Some(shape), Some(hosted), false) = (c.shape.clone(), c.hosted.clone(), b.failed) {
++        if let (Some(shape), Some(hosted), false) = (c.shape.clone(), c.hosted.clone(), b.failed)
++            && c.new.0 < c.new.1
++        {
+             let image = (r.range.shifted && c.first > 0).then(|| (shifted_layout(&r.key, c.first), c.first));
+             return Some((b, Work::Change { id, shape, hosted, new: c.new, cpu, image, origin }));
+         }
+@@ -1310,7 +1409,9 @@ fn detile(
+         }
+     }
+     if pieces.is_empty() {
+-        d.misplaced = true;
++        if !(max_tex_dim() > 0 && new.0 > shift) {
++            d.misplaced = true;
++        }
+         return d;
+     }
+     // Each piece's footprint in the upload memory, from its start.
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
 index 05cb7e9..ad0a519 100644
 --- a/crates/larp-gpu/src/pipeline.rs
@@ -4082,15 +4247,16 @@ index c394cc5..b226f4b 100644
          Arc::new(Pending::new(vec![shader], None))
      }
 diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
-index 3b6438c..51bd800 100644
+index 3b6438c..4627113 100644
 --- a/crates/larp-gpu/src/pipeline/manifest.rs
 +++ b/crates/larp-gpu/src/pipeline/manifest.rs
-@@ -51,7 +51,18 @@ const STALE: &str = "another build's, replaced at the next save";
+@@ -51,7 +51,19 @@ const STALE: &str = "another build's, replaced at the next save";
  /// Variables of these names change nothing a blob's name follows from:
  /// runtime knobs, logging, stall and crash diagnostics, and this switch
  /// itself.
 -const RUNTIME_ONLY: [&str; 19] = [
-+const RUNTIME_ONLY: [&str; 33] = [
++const RUNTIME_ONLY: [&str; 34] = [
++    "LARP_MAX_TEX_DIM",
 +    "LARP_COMPUTE_WAIT_MS",
 +    "LARP_PIPELINE_DROP_LATE",
 +    "LARP_EXPOSURE",
@@ -4105,7 +4271,7 @@ index 3b6438c..51bd800 100644
      "LARP_PRELOAD",
      "LARP_KEEP_GRAPHICS_PIPELINES",
      "LARP_KEEP_DRAWN_PIPELINES",
-@@ -67,13 +78,16 @@ const RUNTIME_ONLY: [&str; 19] = [
+@@ -67,13 +79,16 @@ const RUNTIME_ONLY: [&str; 19] = [
      "LARP_TRACY_FINE",
      "LARP_TRACY_WAIT",
      "LARP_WARM_MANIFEST",
@@ -4321,7 +4487,7 @@ index c643bc9..298e9a5 100644
      (dx, dy)
  }
 diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
-index 0775632..f421fb3 100644
+index 0775632..b802f4e 100644
 --- a/crates/larp-shader/src/emit/lower.rs
 +++ b/crates/larp-shader/src/emit/lower.rs
 @@ -2323,6 +2323,7 @@ fn lane_constant_masks(st: &Structured) -> bool {
@@ -4398,7 +4564,93 @@ index 0775632..f421fb3 100644
                  let n = self.s.m.i32(self.x.mesh_stride);
                  return Val::I32(self.s.m.bin(self.s.entry, Bin::Mul, g, n));
              }
-@@ -6831,6 +6870,20 @@ impl<'a> Lower<'a> {
+@@ -5586,39 +5625,54 @@ impl<'a> Lower<'a> {
+         self.s.m.bin(c, Bin::Or, r, sign)
+     }
+ 
+-    /// `(a >> off[4:0]) & ((1 << width) - 1)`, sign-extended from the field's
+-    /// top bit when `signed`; widths from 32 on take every bit. A signed
+-    /// field that runs past bit 31 extends from bit 31, as the hardware
+-    /// does: the shift is arithmetic then.
+-    fn bfe(&mut self, a: V, off: V, width: V, signed: bool) -> V {
++    /// Native 1-op DXIL `Ibfe` (51) / `Ubfe` (52): extracts `width[4:0]` bits
++    /// starting at `off[4:0]` from `a`, sign-extended when `signed` (0 when
++    /// `width[4:0] == 0`; arithmetic/logical shift by `off[4:0]` when
++    /// `width[4:0] + off[4:0] >= 32`). Bit-exact with RDNA2/Polaris `v_bfe_u32/i32`.
++    fn bfe_op(&mut self, a: V, off: V, width: V, signed: bool) -> V {
++        let op = if signed { 51 } else { 52 };
++        self.s
++            .op(self.cur, "tertiary.i32", Attr::ReadNone, self.s.t.i32, op, &[width, off, a])
++    }
++
++    /// `s_bfe_u32`/`s_bfe_i32`: `b` holds the offset in bits 0-4 and the width in bits
++    /// 16-22 (0..127). Widths from 32 on take all remaining bits, which
++    /// [`Self::bfe_op`] alone does not (it reads `width[4:0]`).
++    fn s_bfe(&mut self, a: V, b: V, signed: bool) -> V {
+         let c = self.cur;
+-        let (k31, k32, zero, one, ones) = (
+-            self.s.m.i32(31),
+-            self.s.m.i32(32),
+-            self.s.m.i32(0),
+-            self.s.m.i32(1),
+-            self.s.m.i32(u32::MAX),
+-        );
+-        let off = self.s.m.bin(c, Bin::And, off, k31);
+-        let shift = if signed { Bin::AShr } else { Bin::LShr };
+-        let shifted = self.s.m.bin(c, shift, a, off);
+-        let full = self.s.m.cmp(c, pred::IUGE, width, k32);
+-        let w = self.s.m.bin(c, Bin::And, width, k31);
+-        let mask = self.s.m.bin(c, Bin::Shl, one, w);
+-        let mask = self.s.m.bin(c, Bin::Sub, mask, one);
+-        let mask = self.s.m.select(c, full, ones, mask);
+-        let r = self.s.m.bin(c, Bin::And, shifted, mask);
+-        if !signed {
+-            return r;
++        if let Some(bk) = self.s.m.int_value(b) {
++            let bk = bk as u32;
++            let off_k = bk & 31;
++            let w_k = (bk >> 16) & 0x7F;
++            if w_k == 0 {
++                self.s.m.i32(0)
++            } else if w_k >= 32 {
++                let sh = self.s.m.i32(off_k);
++                self.s
++                    .m
++                    .bin(c, if signed { Bin::AShr } else { Bin::LShr }, a, sh)
++            } else {
++                let (wk, ok) = (self.s.m.i32(w_k), self.s.m.i32(off_k));
++                self.bfe_op(a, ok, wk, signed)
++            }
++        } else {
++            let (k16, k127, k31, k32) = (
++                self.s.m.i32(16),
++                self.s.m.i32(0x7F),
++                self.s.m.i32(31),
++                self.s.m.i32(32),
++            );
++            let w = self.s.m.bin(c, Bin::LShr, b, k16);
++            let w = self.s.m.bin(c, Bin::And, w, k127);
++            let full = self.s.m.cmp(c, pred::IUGE, w, k32);
++            let off = self.s.m.bin(c, Bin::And, b, k31);
++            let all = self
++                .s
++                .m
++                .bin(c, if signed { Bin::AShr } else { Bin::LShr }, a, off);
++            let part = self.bfe_op(a, off, w, signed);
++            self.s.m.select(c, full, all, part)
+         }
+-        // Sign-extend a field narrower than 32 bits (none for width 0).
+-        let left = self.s.m.bin(c, Bin::Sub, k32, w);
+-        let left = self.s.m.bin(c, Bin::And, left, k31);
+-        let t = self.s.m.bin(c, Bin::Shl, r, left);
+-        let t = self.s.m.bin(c, Bin::AShr, t, left);
+-        let is0 = self.s.m.cmp(c, pred::EQ, w, zero);
+-        let keep = self.s.m.bin(c, Bin::Or, full, is0);
+-        self.s.m.select(c, keep, r, t)
+     }
+ 
+     /// Whether an f32 value is NaN, tested in integer arithmetic so host
+@@ -6831,6 +6885,20 @@ impl<'a> Lower<'a> {
          }
          let e = self.s.entry;
          let void = self.s.t.void;
@@ -4419,7 +4671,7 @@ index 0775632..f421fb3 100644
          let (v, p) = (
              self.s.m.i32(mesh.max_vertices),
              self.s.m.i32(mesh.max_primitives),
-@@ -6868,6 +6921,48 @@ impl<'a> Lower<'a> {
+@@ -6868,6 +6936,48 @@ impl<'a> Lower<'a> {
          Ok(())
      }
  
@@ -4468,7 +4720,35 @@ index 0775632..f421fb3 100644
      /// Mesh: the thread's index in the group, which is its vertex and
      /// primitive index.
      fn mesh_thread(&mut self) -> V {
-@@ -15115,6 +15210,22 @@ impl<'a> Lower<'a> {
+@@ -8547,12 +8657,12 @@ impl<'a> Lower<'a> {
+                 (r, None)
+             }
+             "s_bfe_u32" | "s_bfe_i32" => {
+-                // src1: offset in bits 0-4, width in bits 16-22.
++                // src1: offset in bits 0-4, width in bits 16-22 (0..127; widths >= 32
++                // take all remaining bits, so keep the `w >= 32` guard for `s_bfe`).
+                 let (a, b) = (src32(self, 0)?, src32(self, 1)?);
+-                let (k16, k127) = (self.s.m.i32(16), self.s.m.i32(0x7F));
+-                let w = self.s.m.bin(c, Bin::LShr, b, k16);
+-                let w = self.s.m.bin(c, Bin::And, w, k127);
+-                (self.bfe(a, b, w, name == "s_bfe_i32"), None)
++                let signed = name == "s_bfe_i32";
++                let r = self.s_bfe(a, b, signed);
++                (r, None)
+             }
+             "s_and_b32" | "s_or_b32" | "s_xor_b32" | "s_andn2_b32" | "s_orn2_b32"
+             | "s_nand_b32" | "s_nor_b32" | "s_xnor_b32" => {
+@@ -12619,8 +12729,7 @@ impl<'a> Lower<'a> {
+             }
+             "v_bfe_u32" | "v_bfe_i32" => {
+                 let (a, off, w) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+-                let w = m31(self, w);
+-                self.bfe(a, off, w, name == "v_bfe_i32")
++                self.bfe_op(a, off, w, name == "v_bfe_i32")
+             }
+             "v_bfi_b32" => {
+                 let (m, a, b) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
+@@ -15115,6 +15224,22 @@ impl<'a> Lower<'a> {
                  }
                  _ => (".i32", x),
              };
@@ -4491,7 +4771,7 @@ index 0775632..f421fb3 100644
              let mut args = vec![
                  self.s.m.i32(id as u32),
                  self.s.m.i32(0),
-@@ -15182,6 +15293,22 @@ impl<'a> Lower<'a> {
+@@ -15182,6 +15307,22 @@ impl<'a> Lower<'a> {
              }
              *slot = i;
          }
@@ -5205,20 +5485,10 @@ index 6c99f6b..0dc3651 100644
  void main(SPIRV_Cross_Input stage_input)
  {
 diff --git a/shaders/replace/136986812880cead.compute.hlsl b/shaders/replace/136986812880cead.compute.hlsl
-index 9e4bbf2..a83fb31 100644
+index 9e4bbf2..9c72c08 100644
 --- a/shaders/replace/136986812880cead.compute.hlsl
 +++ b/shaders/replace/136986812880cead.compute.hlsl
-@@ -102,6 +102,9 @@
- //
- // Names are from what the console code does with each value; what the title calls them is not known.
- 
-+#ifdef LARP_WAVE32_ANY_WAVE
-+#include "wave32_on_64.hlsli"
-+#endif
- #include "view_heap_layout.hlsli"
- 
- cbuffer UserData : register(b0, space0) { uint4 ud[2]; };
-@@ -281,7 +284,9 @@ void light(Cbv e, Buffer<float4> colours, uint i, float3 q, inout float3 s)
+@@ -281,7 +281,9 @@ void light(Cbv e, Buffer<float4> colours, uint i, float3 q, inout float3 s)
  
  // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
  // (an AMD card would otherwise be free to run it in waves of 64).
@@ -5709,20 +5979,10 @@ index 1d7906d..09c9c30 100644
  void main(SPIRV_Cross_Input stage_input)
  {
 diff --git a/shaders/replace/6871d6e4b3ac9a10.compute.hlsl b/shaders/replace/6871d6e4b3ac9a10.compute.hlsl
-index 2175375..fe547ac 100644
+index 2175375..d6f70aa 100644
 --- a/shaders/replace/6871d6e4b3ac9a10.compute.hlsl
 +++ b/shaders/replace/6871d6e4b3ac9a10.compute.hlsl
-@@ -113,6 +113,9 @@
- // - The LDS words where thread (0, 0) is not a lane of a copy: by_hash's values (above), not what the unpatched
- //   console code reads.
- 
-+#ifdef LARP_WAVE32_ANY_WAVE
-+#include "wave32_on_64.hlsli"
-+#endif
- #include "view_heap_layout.hlsli"
- 
- #define P precise
-@@ -2606,7 +2609,9 @@ void run_copy(bool inc, uint lx, uint ly)
+@@ -2606,7 +2606,9 @@ void run_copy(bool inc, uint lx, uint ly)
  
  // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
  // (an AMD card would otherwise be free to run it in waves of 64).
@@ -5877,20 +6137,10 @@ index 9336722..b2364bd 100644
  void main(SPIRV_Cross_Input stage_input)
  {
 diff --git a/shaders/replace/926c46bab3b86bd6.compute.hlsl b/shaders/replace/926c46bab3b86bd6.compute.hlsl
-index 8d6039a..618f03e 100644
+index 8d6039a..a831800 100644
 --- a/shaders/replace/926c46bab3b86bd6.compute.hlsl
 +++ b/shaders/replace/926c46bab3b86bd6.compute.hlsl
-@@ -100,6 +100,9 @@
- // - The order of the wave sums: the console adds by DPP rows, here each host wave adds its 32 lanes and
- //   then the two are added (the translation's order).
- 
-+#ifdef LARP_WAVE32_ANY_WAVE
-+#include "wave32_on_64.hlsli"
-+#endif
- #include "view_heap_layout.hlsli"
- 
- #define P precise
-@@ -2274,7 +2277,9 @@ void run_copy(bool inc, uint lx, uint ly)
+@@ -2274,7 +2274,9 @@ void run_copy(bool inc, uint lx, uint ly)
  
  // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
  // (an AMD card would otherwise be free to run it in waves of 64).
@@ -5998,20 +6248,10 @@ index d80fbcd..a3d4f8a 100644
  void main(SPIRV_Cross_Input stage_input)
  {
 diff --git a/shaders/replace/a10179ab7eda0dc3.compute.hlsl b/shaders/replace/a10179ab7eda0dc3.compute.hlsl
-index 39ae5ce..0e82889 100644
+index 39ae5ce..4fdda98 100644
 --- a/shaders/replace/a10179ab7eda0dc3.compute.hlsl
 +++ b/shaders/replace/a10179ab7eda0dc3.compute.hlsl
-@@ -121,6 +121,9 @@
- // - The LDS words where thread (0, 0) is not a lane of a copy: by_hash's values (above), not what the unpatched
- //   console code reads.
- 
-+#ifdef LARP_WAVE32_ANY_WAVE
-+#include "wave32_on_64.hlsli"
-+#endif
- #include "view_heap_layout.hlsli"
- 
- #define P precise
-@@ -2597,7 +2600,9 @@ void run_copy(bool inc, uint lx, uint ly)
+@@ -2597,7 +2597,9 @@ void run_copy(bool inc, uint lx, uint ly)
  
  // [WaveSize(32)]: host waves of 32 lanes on every card, as on NVIDIA, where this was made and tested
  // (an AMD card would otherwise be free to run it in waves of 64).
@@ -6742,10 +6982,10 @@ index 66af53d..053ec6d 100644
  // A walk entered with hit kind 0 (the four programs above).
 diff --git a/shaders/replace/wave32_on_64.hlsli b/shaders/replace/wave32_on_64.hlsli
 new file mode 100644
-index 0000000..c405fa2
+index 0000000..56cd555
 --- /dev/null
 +++ b/shaders/replace/wave32_on_64.hlsli
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,96 @@
 +// wave32_on_64.hlsli: a program written for waves of 32 lanes ([WaveSize(32)]), built without
 +// that requirement (LARP_WAVE32_ANY_WAVE, the no-rt builds) so a host of only 64-lane waves
 +// (Polaris) runs it. Each half of a 64-lane wave acts as one wave of 32: lane indices, ballots,
@@ -6789,6 +7029,16 @@ index 0000000..c405fa2
 +    return larp_w32_low() ? low : high;
 +}
 +
++template<typename T> T larp_w32_max(T v)
++{
++    uint4 b = WaveActiveBallot(true);
++    T low_any = WaveReadLaneAt(v, firstbitlow(b.x) & 31u);
++    T high_any = WaveReadLaneAt(v, (firstbitlow(b.y) & 31u) + 32u);
++    T low = WaveActiveMax(larp_w32_low() ? v : low_any);
++    T high = WaveActiveMax(larp_w32_low() ? high_any : v);
++    return larp_w32_low() ? low : high;
++}
++
 +template<typename T> T larp_w32_sum(T v)
 +{
 +    T low = WaveActiveSum(larp_w32_low() ? v : (T)0);
@@ -6796,11 +7046,39 @@ index 0000000..c405fa2
 +    return larp_w32_low() ? low : high;
 +}
 +
++uint larp_w32_bitor(uint v)
++{
++    uint low = WaveActiveBitOr(larp_w32_low() ? v : 0u);
++    uint high = WaveActiveBitOr(larp_w32_low() ? 0u : v);
++    return larp_w32_low() ? low : high;
++}
++
++uint larp_w32_countbits(bool c)
++{
++    return countbits(larp_w32_ballot(c).x);
++}
++
++uint larp_w32_prefix_countbits(bool c)
++{
++    uint mask = (1u << larp_w32_lane()) - 1u;
++    return countbits(larp_w32_ballot(c).x & mask);
++}
++
++bool larp_w32_any_true(bool c)
++{
++    return larp_w32_ballot(c).x != 0u;
++}
++
 +#define WaveGetLaneIndex() larp_w32_lane()
 +#define WaveActiveBallot(c) larp_w32_ballot(c)
 +#define WaveReadLaneAt(v, lane) larp_w32_read_at(v, lane)
 +#define WaveReadLaneFirst(v) larp_w32_read_first(v)
 +#define WaveActiveMin(v) larp_w32_min(v)
++#define WaveActiveMax(v) larp_w32_max(v)
 +#define WaveActiveSum(v) larp_w32_sum(v)
++#define WaveActiveBitOr(v) larp_w32_bitor(v)
++#define WaveActiveCountBits(c) larp_w32_countbits(c)
++#define WavePrefixCountBits(c) larp_w32_prefix_countbits(c)
++#define WaveActiveAnyTrue(c) larp_w32_any_true(c)
 +
 +#endif
