@@ -39,8 +39,8 @@ using System.Windows.Threading;
 [assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.6.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.6")]
+[assembly: AssemblyFileVersion("0.9.7.0")]
+[assembly: AssemblyInformationalVersion("1.0.0-pre.7")]
 
 namespace LarpRx580
 {

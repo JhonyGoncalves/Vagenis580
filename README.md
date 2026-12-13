@@ -4,7 +4,7 @@
 
 **Continuação dedicada à AMD Radeon RX 580 8 GB (arquitetura Polaris), fork de [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) sobre o [larp](https://github.com/larpcity/larp).**
 
-> **Versão atual:** pré-release **`v1.0.0-pre.6`** (branch `Vagenis580`, versionamento próprio rumo à `1.0.0`).
+> **Versão atual:** pré-release **`v1.0.0-pre.7`** (branch `Vagenis580`, versionamento próprio rumo à `1.0.0`).
 > **Nenhum arquivo do jogo vem neste repositório ou nas releases.** Você precisa da sua própria cópia legítima da versão de Xbox Series (build `1.0.2.1`).
 
 ---
@@ -19,7 +19,7 @@
 | **Swapchain / Janela** | `DXVK 2.6.2` (`dxgi.dll`) | Sem alterações. |
 | **Lançador (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — UI redesenhada sob sistema Carvão & Cinábrio (plano, sem sombras/gradientes), simples no início e completa em **Opções**, updater apontado para `JhonyGoncalves/Vagenis580`. |
 
-### Avanços Implementados (Fases A → E)
+### Avanços Implementados (Fases A → F)
 1. **Fase A (`v1.0.0-pre.2`) — Base `v1.3.1` & Gestão de VRAM (< 10 GB):**
    - Rebase completo do núcleo da `v1.2.4` (`1c9c236d`) para `release/amd-v1.3.1` (`87f901788e88`), ativando **`LARP_RESIDENCY_ALIAS_POOL=1`** por padrão (aliviando o colapso de FPS em placas `< 10 GB` de VRAM; `session watch` validou `433 MB` no pool alias compartilhado na RX 580 2048SP).
    - Redução padrão de `LARP_MESH_BANK_MB` de `192` para **`128 MB` por banco** (`2 × 128 = 256 MB` em vez de `384 MB` → **-128 MB de VRAM fixa**).
@@ -42,6 +42,8 @@
    - **DXIL nativo `Ubfe`/`Ibfe` em `crates/larp-shader/src/emit/lower.rs`:** `v_bfe_u32/i32` e `s_bfe_u32/i32` passam a emitir 1 instrução nativa (`V_BFE` na Polaris GCN 4) em vez de 10–14 instruções de shift/máscara.
    - **Teto de resolução de texturas streaming (`LARP_MAX_TEX_DIM`) em `crates/larp-gpu/src/mips.rs`:** padrão `2048 px` na RX 580 8 GB (configurável em **Opções**: `Original / 2048 px / 1024 px`) para economizar VRAM e eliminar transbordo para RAM compartilhada.
    - **`LARP_AMBIENT_HOLD=0.65`** no lançador para suavizar variações de intensidade de sombra ao girar a câmera.
+6. **Fase F (`v1.0.0-pre.7`) — Correção de Reflexos e Specular em Interiores (`LARP_FLOOR_GLOSS_FIX`):**
+   - Portado `@floor_gloss_fix` (`victory-rx580` `6f69333c` + escala de UV via `GetDimensions` `644f1c23`) para `crates/larp-gpu/src/ambient.rs` + `draw.rs`: lê o **Scene Depth real `(0, 688)`** em vez do Stencil `(0, 464)`, armazena a máscara `DEFERRED_MATERIAL_INTERIOR` (Stencil bit 3 `0x08`) em `cache_interior` (160×90) e limita specular áspero (`rough_spec (1,160)/(1,168)`) e reflexos opacos (`CS_TemporalResolve{2,1,}Opaque`) apenas em interiores, eliminando piso molhado/brilhante, tela do celular estourada, olhos brilhando e cabelo/pele esbranquiçados.
 
 ### Bateria Automatizada de Testes (`tests/`)
 ```powershell
@@ -67,7 +69,7 @@ Se você só quer jogar na sua **RX 580 8 GB** e entender de forma simples o que
   - Agora, o **Vagenis580** espera no máximo **50 milissegundos** pelos efeitos secundários e deixa a compilação terminar em segundo plano — mas continua esperando pelos cálculos importantes de visibilidade para que árvores, carros e prédios não sumam da tela.
 - **Iluminação limpa, fim dos quadrados 16×16 e sombras mais estáveis:**
   - Como a RX 580 não tem *Ray Tracing*, 64 shaders com `RayQuery` eram rejeitados pelo driver, deixando manchas roxas e tela branca. Agora todos rodam em versão limpa sem Ray Tracing (**0 erros no `vkd3d.log`**).
-  - Também corrigimos o classificador de blocos 16×16 de iluminação na arquitetura Wave64 da Polaris (eliminando 100% dos quadrados escuros/claros na rua, placas e água) e aumentamos a suavização da luz ambiente (`LARP_AMBIENT_HOLD=0.65`) para as sombras não "pulsarem" ao mexer a câmera.
+  - Também corrigimos o classificador de blocos 16×16 de iluminação na arquitetura Wave64 da Polaris (eliminando 100% dos quadrados escuros/claros na rua, placas e água), aumentamos a suavização da luz ambiente (`LARP_AMBIENT_HOLD=0.65`) e ativamos o **`LARP_FLOOR_GLOSS_FIX`** para impedir que o brilho do céu externo vaze nos pisos de madeira, vidros, tela do celular, olhos e pele dentro de casas/interiores.
 - **Mais eficiência na GPU e controle de VRAM nos 8 GB:**
   - Os shaders traduzidos agora usam instruções nativas de extração de bits da RX 580 (`Ubfe`/`Ibfe`), reduzindo trabalho desnecessário da GPU.
   - Na aba **Opções**, você pode escolher o **Limite de resolução de texturas** (`Original`, `2048 px` padrão da RX 580 ou `1024 px` para máxima folga de VRAM), evitando que o jogo estoure os 8 GB e caia na memória RAM lenta do sistema.

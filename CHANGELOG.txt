@@ -3,6 +3,16 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-pre.7 (Vagenis580 — Phase F: Indoor Sky-Reflection & Specular Gloss Fix) ==
+- Fixed sky-poisoned specular/reflections in interiors on non-RT GPUs (`LARP_FLOOR_GLOSS_FIX`, default ON):
+  - Fixes shiny/wet wooden floors, white-blown phone glass, glowing blue-white eyes,
+    frosted hair/beard/skin highlights, and bright glass indoors.
+  - `ambient.rs` + `draw.rs` now read real Scene Depth `(0, 688)` instead of Stencil `(0, 464)`,
+    cache the `DEFERRED_MATERIAL_INTERIOR` mask (Scene Stencil bit 3 `0x08`) into a 160×90 buffer
+    (`cache_interior`), and clamp sky-tinted indoor rough-specular GI (`(1,160)/(1,168)`) and
+    smooth opaque reflections (`CS_TemporalResolve{2,1,}Opaque`) via `clamp_spec` while leaving
+    outdoor surfaces untouched.
+
 == 1.0.0-pre.6 (Vagenis580 — Phase E: Wave64 Tile Fix, Native BFE & Streamed Texture Cap) ==
 - Eliminated 16×16 rectangular lighting/shading tiles on RX 580 (Polaris Wave64):
   - Added 32-lane half-wave helpers to `wave32_on_64.hlsli` for

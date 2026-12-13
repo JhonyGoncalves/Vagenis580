@@ -3,6 +3,18 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 1.0.0-pre.7 (Vagenis580 — Fase F: Correção de Reflexos/Brilho em Interiores) ==
+- Correção completa dos reflexos de céu vazando em interiores (`LARP_FLOOR_GLOSS_FIX`, ativo por padrão):
+  - Corrige piso de madeira "molhado/brilhante", tela do celular estourada de branco/azul,
+    olhos azul-brancos brilhando, cabelo/barba/ombro com brilho branco e vidros estourados
+    em interiores sem Ray Tracing.
+  - Em `ambient.rs` + `draw.rs`, o stand-in passa a ler o **Depth real `(0, 688)`** em vez
+    do Stencil `(0, 464)`, guarda a máscara de interior (`Scene Stencil` bit 3 `0x08` =
+    `DEFERRED_MATERIAL_INTERIOR`) num buffer 160×90 (`cache_interior`) e limita tanto o
+    **specular difuso/áspero** (`rough_spec (1,160)/(1,168)`) quanto os **reflexos opacos**
+    (`CS_TemporalResolve{2,1,}Opaque`) exclusivamente em pixels de interior (`clamp_spec`),
+    sem alterar o exterior.
+
 == 1.0.0-pre.6 (Vagenis580 — Fase E: Fim dos Quadrados 16x16, BFE Nativo Polaris e Teto de Texturas) ==
 - Eliminação definitiva dos quadrados 16×16 de iluminação dinâmica na RX 580:
   - Adicionados wrappers de meia-wave32 em `wave32_on_64.hlsli` para

@@ -194,10 +194,10 @@ index c1583fe..f0d7914 100644
      mut shader: emit::HostShader,
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
 new file mode 100644
-index 0000000..9a6beeb
+index 0000000..0ecf9fd
 --- /dev/null
 +++ b/crates/larp-gpu/src/ambient.rs
-@@ -0,0 +1,811 @@
+@@ -0,0 +1,1154 @@
 +//! A stand-in for the indirect light the title traces rays for, on a host
 +//! without ray tracing (the RX 580 port).
 +//!
@@ -231,19 +231,46 @@ index 0000000..9a6beeb
 +/// Programs of the title the stand-in follows.
 +#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 +pub(crate) enum Role {
-+    /// Resolves the diffuse light.
-+    Resolve,
++    /// Resolves the diffuse + rough-specular GI (`CS_ScreenProbes_TemporalResolve*`).
++    Resolve { cb: bool },
 +    /// Keeps the light visible surfaces send out.
 +    Radiance,
++    /// Resolves smooth opaque reflections over time (`CS_TemporalResolve*_Opaque*`).
++    Reflect(ReflectKind),
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub(crate) enum ReflectKind {
++    Opaque2,
++    Opaque1,
++    OpaquePlain,
++}
++
++impl ReflectKind {
++    pub(crate) const fn slots(self) -> [(u8, u32); 2] {
++        match self {
++            Self::Opaque2 => REFLECTED,
++            Self::Opaque1 => REFLECTED_1,
++            Self::OpaquePlain => REFLECTED_PLAIN,
++        }
++    }
 +}
 +
 +/// The program's part in this, by its name in the container.
 +pub(crate) fn role(container: &[u8]) -> Option<Role> {
 +    let has = |name: &[u8]| container.windows(name.len()).any(|w| w == name);
-+    if has(b"CS_ScreenProbes_TemporalResolve") {
-+        Some(Role::Resolve)
++    if has(b"CS_ScreenProbes_TemporalResolve_CB") {
++        Some(Role::Resolve { cb: true })
++    } else if has(b"CS_ScreenProbes_TemporalResolve") {
++        Some(Role::Resolve { cb: false })
 +    } else if has(b"CS_CacheScreenSpaceRadiance") {
 +        Some(Role::Radiance)
++    } else if has(b"CS_TemporalResolve2_Opaque") {
++        Some(Role::Reflect(ReflectKind::Opaque2))
++    } else if has(b"CS_TemporalResolve1_Opaque") {
++        Some(Role::Reflect(ReflectKind::Opaque1))
++    } else if has(b"CS_TemporalResolveOpaque") {
++        Some(Role::Reflect(ReflectKind::OpaquePlain))
 +    } else {
 +        None
 +    }
@@ -253,8 +280,37 @@ index 0000000..9a6beeb
 +/// and reads the scene's depth, and where the other writes the light of
 +/// visible surfaces: root parameter and place in its table, in dwords.
 +pub(crate) const LIGHT: (u8, u32) = (1, 176);
-+pub(crate) const DEPTH: (u8, u32) = (0, 464);
++pub(crate) const LIGHT_CB: (u8, u32) = (1, 184);
++/// Rough-surface specular GI UAV (`R32_UINT` R9G9B9E5) written by `CS_ScreenProbes_TemporalResolve*`.
++pub(crate) const ROUGH_SPEC: (u8, u32) = (1, 160);
++pub(crate) const ROUGH_SPEC_CB: (u8, u32) = (1, 168);
++/// Legacy stencil slot mistakenly used as depth before `floor_gloss_fix`.
++pub(crate) const DEPTH_LEGACY: (u8, u32) = (0, 464);
++/// Real Scene Depth SRV (`R32_FLOAT`) in `CS_ScreenProbes_TemporalResolve*`.
++pub(crate) const DEPTH: (u8, u32) = (0, 688);
++/// Scene Stencil SRV (`X32_TYPELESS_G8X24_UINT`, bit 3 `0x08` = `IS_INTERIOR`).
++pub(crate) const STENCIL: (u8, u32) = (0, 464);
++/// Smooth opaque reflection resolve UAV slots (`R32_UINT` R9G9B9E5) and depth SRV (`R32_FLOAT`).
++pub(crate) const REFLECTED: [(u8, u32); 2] = [(1, 128), (1, 144)];
++pub(crate) const REFLECTED_1: [(u8, u32); 2] = [(1, 136), (1, 152)];
++pub(crate) const REFLECTED_PLAIN: [(u8, u32); 2] = [(1, 120), (1, 136)];
++pub(crate) const REFLECT_DEPTH: (u8, u32) = (0, 752);
 +pub(crate) const RADIANCE: (u8, u32) = (1, 16);
++
++/// `LARP_FLOOR_GLOSS_FIX` (default ON on non-RT GPUs): fixes indoor shiny/wet
++/// floors, glowing blue-white eyes, and frosty specular on hair/skin by reading
++/// real Scene Depth `(0, 688)`, caching Scene Stencil `(0, 464)` bit 3
++/// (`DEFERRED_MATERIAL_INTERIOR`), and bounding sky-poisoned indoor rough-spec
++/// GI and smooth opaque reflections (`CS_TemporalResolve*_Opaque*`).
++pub(crate) fn floor_gloss_fix_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = !std::env::var("LARP_FLOOR_GLOSS_FIX")
++            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
++        tracing::info!(on, "indoor floor/reflection gloss fix (LARP_FLOOR_GLOSS_FIX)");
++        on
++    })
++}
 +
 +#[derive(Clone, Copy, PartialEq, Debug)]
 +enum Set {
@@ -806,16 +862,212 @@ index 0000000..9a6beeb
 +const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS) * 16;
 +const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
 +
++/// 160x90 float2(depth_z, interior_frac) + 1 header float2(ready_flag, 0).
++const INTERIOR_BYTES: u64 = (160 * 90 + 1) * 8;
++
++const SOURCE_GLOSS: &str = r#"
++#define RS_GLOSS "RootConstants(num32BitConstants=16, b0), DescriptorTable(SRV(t0)), DescriptorTable(SRV(t1)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2), UAV(u3)"
++#define CX 64
++#define CY 36
++#define CELLS (CX * CY)
++#define PX 160
++#define PY 90
++#define INTERIOR_HDR (PX * PY)
++cbuffer Set : register(b0) {
++    float level; float constant; float strength; float radius;
++    float near; float tan_y; uint width; uint height;
++    float follow; float most; float air; uint flags;
++    float jump; float fresh; float dt; float least;
++};
++Texture2D<float> depth : register(t0);
++Texture2D<uint2> stencil_tex : register(t1);
++RWTexture2D<uint> target : register(u0);
++RWStructuredBuffer<float4> cells : register(u1);
++RWStructuredBuffer<float4> points : register(u2);
++RWStructuredBuffer<float2> interior_buf : register(u3);
++static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
++
++float3 seen(int2 p, float2 size) {
++    uint dw, dh;
++    depth.GetDimensions(dw, dh);
++    int2 dsize = int2(max(dw, 1u), max(dh, 1u));
++    float2 uv = (float2(p) + 0.5) / size;
++    int2 dp = clamp(int2(uv * float2(dsize)), int2(0, 0), dsize - 1);
++    float d = depth.Load(int3(dp, 0));
++    float z = min(near / max(d, 1e-7), 1000.0);
++    float2 ndc = uv * 2.0 - 1.0;
++    return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
++}
++
++uint sample_stencil_bits(float2 uv) {
++    uint sw, sh;
++    stencil_tex.GetDimensions(sw, sh);
++    int2 ssize = int2(max(sw, 1u), max(sh, 1u));
++    int2 sp = clamp(int2(uv * float2(ssize)), int2(0, 0), ssize - 1);
++    return stencil_tex.Load(int3(sp, 0)).g;
++}
++
++float3 unpack(uint v) {
++    return float3(v & 511, (v >> 9) & 511, (v >> 18) & 511) * exp2(float(v >> 27) - 24.0);
++}
++
++uint pack(float3 c) {
++    c = clamp(c, 0.0, 65408.0);
++    float top = max(c.r, max(c.g, c.b));
++    int e = clamp(int(floor(log2(max(top, 1e-9)))) + 16, 0, 31);
++    float scale = exp2(float(24 - e));
++    if (top * scale >= 511.5) { e = min(e + 1, 31); scale = exp2(float(24 - e)); }
++    uint3 m = min(uint3(c * scale + 0.5), 511u);
++    return m.r | (m.g << 9) | (m.b << 18) | (uint(e) << 27);
++}
++
++bool is_garbage(float3 c) {
++    if (any(isnan(c)) || any(isinf(c))) return true;
++    return (c.g < 0.5 * min(c.r, c.b) && max(c.r, c.b) > 0.02);
++}
++
++bool is_sky_tinted(float3 c) {
++    float l = dot(c, LUMA);
++    return l > 0.03 && c.b > 1.22 * max(c.r, c.g);
++}
++
++float cached_interior(float2 uv, float cz) {
++    if (interior_buf[INTERIOR_HDR].x < 0.5) return 0.0;
++    float2 g = uv * float2(PX, PY) - 0.5;
++    int2 g0 = int2(floor(g));
++    float2 f = g - float2(g0);
++    float acc = 0.0, wsum = 0.0;
++    for (int k = 0; k < 4; k++) {
++        int2 q = clamp(g0 + int2(k & 1, k >> 1), int2(0, 0), int2(PX, PY) - 1);
++        float2 cell = interior_buf[q.y * PX + q.x];
++        float2 b = float2(k & 1 ? f.x : 1.0 - f.x, k >> 1 ? f.y : 1.0 - f.y);
++        float w = (b.x * b.y + 1e-3) / (0.04 + abs(cell.x - cz) / max(cz, 0.1));
++        acc += w * cell.y;
++        wsum += w;
++    }
++    return acc / max(wsum, 1e-5);
++}
++
++float3 sample_dir_radiance(int2 p, float2 size, float3 c, float3 r) {
++    float2 g = (float2(p) + 0.5) / size * float2(PX, PY) - 0.5;
++    int2 g0 = int2(floor(g));
++    float2 f = g - float2(g0);
++    float4 sr = 0, sg = 0, sb = 0;
++    float sum = 0.0;
++    for (int k = 0; k < 4; k++) {
++        int2 q = clamp(g0 + int2(k & 1, k >> 1), int2(0, 0), int2(PX, PY) - 1);
++        float z = interior_buf[INTERIOR_HDR].x >= 0.5
++            ? interior_buf[q.y * PX + q.x].x
++            : seen(int2((float2(q) + 0.5) * size / float2(PX, PY)), size).z;
++        float2 b = float2(k & 1 ? f.x : 1.0 - f.x, k >> 1 ? f.y : 1.0 - f.y);
++        float w = (b.x * b.y + 1e-3) / (0.03 + abs(z - c.z) / max(c.z, 0.1));
++        uint at0 = (uint(q.y) * PX + uint(q.x)) * 3u;
++        sr += w * points[at0];
++        sg += w * points[at0 + 1u];
++        sb += w * points[at0 + 2u];
++        sum += w;
++    }
++    float3 all = max(float3(sr.w, sg.w, sb.w) / max(sum, 1e-5), 0.0);
++    float3 dir_rad = all + 1.5 * float3(dot(sr.xyz, r), dot(sg.xyz, r), dot(sb.xyz, r)) / max(sum, 1e-5);
++    dir_rad = clamp(dir_rad, 0.15 * all, 3.0 * all);
++    float3 mean = max(cells[CELLS].rgb, 0.0);
++    return lerp(dir_rad, mean, 0.35) * max(level, 0.5);
++}
++
++#ifdef CACHE_INTERIOR
++[RootSignature(RS_GLOSS)]
++[numthreads(8, 8, 1)]
++void cache_interior(uint3 at : SV_DispatchThreadID) {
++    if (at.x >= PX || at.y >= PY) return;
++    bool has_stencil = (flags & 1u) != 0u;
++    if (at.x == 0u && at.y == 0u) {
++        interior_buf[INTERIOR_HDR] = float2(has_stencil ? 1.0 : 0.0, 0.0);
++    }
++    float2 size = float2(width, height);
++    float2 base = (float2(at.xy) + 0.5) * size / float2(PX, PY);
++    float z = seen(int2(base), size).z;
++    float hits = 0.0;
++    if (has_stencil && z < 900.0) {
++        float2 uv0 = (float2(at.xy) + 0.5) / float2(PX, PY);
++        float2 duv = float2(0.35 / float(PX), 0.35 / float(PY));
++        float2 offs[4] = { float2(0.0, 0.0), float2(duv.x, 0.0), float2(0.0, duv.y), float2(-duv.x, -duv.y) };
++        for (int i = 0; i < 4; i++) {
++            if ((sample_stencil_bits(saturate(uv0 + offs[i])) & 8u) != 0u) hits += 0.25;
++        }
++    }
++    interior_buf[at.y * PX + at.x] = float2(z, hits);
++}
++#endif
++
++#ifdef CLAMP_SPEC
++[RootSignature(RS_GLOSS)]
++[numthreads(8, 8, 1)]
++void clamp_spec(uint3 at : SV_DispatchThreadID) {
++    if (at.x >= width || at.y >= height) return;
++    float2 size = float2(width, height);
++    int2 p = int2(at.xy);
++    float3 c = seen(p, size);
++    if (c.z > 900.0) return;
++
++    float3 raw = unpack(target[p]);
++    bool bad = is_garbage(raw);
++    float3 sp = bad ? float3(0.0, 0.0, 0.0) : raw;
++
++    bool direct_stencil = (flags & 1u) != 0u;
++    bool is_smooth_refl = (flags & 2u) != 0u;
++    float2 uv = (float2(p) + 0.5) / size;
++    float int_w = direct_stencil
++        ? lerp(((sample_stencil_bits(uv) & 8u) != 0u) ? 1.0 : 0.0, cached_interior(uv, c.z), 0.35)
++        : cached_interior(uv, c.z);
++
++    if (int_w <= 0.20) {
++        if (bad) target[p] = pack(sp);
++        return;
++    }
++
++    float sp_l = dot(sp, LUMA);
++    if (!bad && sp_l <= 1e-4) return;
++
++    float3 l = seen(p + int2(-1, 0), size), rr = seen(p + int2(1, 0), size);
++    float3 u = seen(p + int2(0, -1), size), d = seen(p + int2(0, 1), size);
++    float3 dx = abs(l.z - c.z) < abs(rr.z - c.z) ? c - l : rr - c;
++    float3 dy = abs(u.z - c.z) < abs(d.z - c.z) ? c - u : d - c;
++    float3 n = normalize(cross(dy, dx) + float3(0, 0, -1e-9));
++    if (dot(n, c) > 0.0) n = -n;
++    float3 r = reflect(normalize(c), n);
++
++    float3 found = sample_dir_radiance(p, size, c, r);
++    float fl = max(dot(found, LUMA), 1e-5);
++    float mult = is_smooth_refl ? 2.0 : 1.7;
++    float cap = max(mult * fl, 0.04);
++    bool sky_blue = is_sky_tinted(sp);
++    if (bad || sp_l > cap || (sky_blue && sp_l > fl * 1.15)) {
++        float scale = min(cap / max(sp_l, 1e-6), 1.0);
++        float3 clamped = sp * scale;
++        float3 room_tint = found * (min(sp_l, cap) / fl);
++        float tint_w = sky_blue ? 0.85 : smoothstep(0.6, 0.15, scale);
++        float3 out_sp = lerp(clamped, room_tint, tint_w);
++        float blend = smoothstep(0.20, 0.55, int_w);
++        target[p] = pack(lerp(sp, out_sp, blend));
++    }
++}
++#endif
++"#;
++
 +struct Pass {
 +    root: ID3D12RootSignature,
++    root_gloss: ID3D12RootSignature,
 +    clear: ID3D12PipelineState,
 +    keep: ID3D12PipelineState,
 +    mean: ID3D12PipelineState,
 +    place: ID3D12PipelineState,
 +    gather: ID3D12PipelineState,
 +    raise: ID3D12PipelineState,
++    cache_interior: ID3D12PipelineState,
++    clamp_spec: ID3D12PipelineState,
 +    cells: ID3D12Resource,
 +    points: ID3D12Resource,
++    interior: ID3D12Resource,
 +}
 +// SAFETY: D3D12 objects are free-threaded.
 +unsafe impl Send for Pass {}
@@ -849,17 +1101,39 @@ index 0000000..9a6beeb
 +    let place = pipeline("PLACE", s!("place"))?;
 +    let gather = pipeline("GATHER", s!("gather"))?;
 +    let raise = pipeline("RAISE", s!("raise"))?;
++    let mut root_gloss: Option<ID3D12RootSignature> = None;
++    let mut pipeline_gloss = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
++        let code = crate::host::compile(&format!("#define {part}\n{SOURCE_GLOSS}"), entry, s!("cs_5_1"))?;
++        // SAFETY: root signature is embedded in the shader bytecode.
++        unsafe {
++            if root_gloss.is_none() {
++                root_gloss = Some(device.CreateRootSignature(0, &code)?);
++            }
++            let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
++                pRootSignature: std::mem::transmute_copy(&root_gloss),
++                CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
++                ..Default::default()
++            };
++            device.CreateComputePipelineState(&desc)
++        }
++    };
++    let cache_interior = pipeline_gloss("CACHE_INTERIOR", s!("cache_interior"))?;
++    let clamp_spec = pipeline_gloss("CLAMP_SPEC", s!("clamp_spec"))?;
 +    let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
 +    Ok(Pass {
 +        root: root.ok_or_else(windows::core::Error::empty)?,
++        root_gloss: root_gloss.ok_or_else(windows::core::Error::empty)?,
 +        clear,
 +        keep,
 +        mean,
 +        place,
 +        gather,
 +        raise,
++        cache_interior,
++        clamp_spec,
 +        cells: made(CELL_BYTES)?,
 +        points: made(POINT_BYTES)?,
++        interior: made(INTERIOR_BYTES)?,
 +    })
 +}
 +
@@ -893,12 +1167,19 @@ index 0000000..9a6beeb
 +    unsafe { list.ResourceBarrier(&[barrier]) };
 +}
 +
++/// Whether the 160x90 interior-stencil cache has been populated at least once.
++static INTERIOR_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
 +/// What the passes read and write, as views in the heap the list has set.
 +pub(crate) struct Views {
 +    /// The image the title's program just wrote.
 +    pub(crate) image: D3D12_GPU_DESCRIPTOR_HANDLE,
-+    /// The scene's depth, for [`Role::Resolve`].
++    /// The scene's depth, for [`Role::Resolve`] and [`Role::Reflect`].
 +    pub(crate) depth: D3D12_GPU_DESCRIPTOR_HANDLE,
++    /// Scene stencil SRV (`(0, 464)`, bit 3 = `IS_INTERIOR`), for [`Role::Resolve`].
++    pub(crate) stencil: Option<D3D12_GPU_DESCRIPTOR_HANDLE>,
++    /// Rough-specular GI UAV (`(1, 160)/(1, 168)`), for [`Role::Resolve`].
++    pub(crate) rough_spec: Option<D3D12_GPU_DESCRIPTOR_HANDLE>,
 +    /// The size of the image.
 +    pub(crate) size: [u32; 2],
 +    /// The size of the depth.
@@ -917,16 +1198,21 @@ index 0000000..9a6beeb
 +        Set::Estimate(level) => (level, 0.0f32),
 +        Set::Constant(level) => (0.0, level),
 +    };
++    let gloss_fix = floor_gloss_fix_on();
++    if matches!(role, Role::Reflect(_)) && (!gloss_fix || constant > 0.0 || !INTERIOR_READY.load(std::sync::atomic::Ordering::Relaxed)) {
++        return false;
++    }
 +    static SAID: Mutex<u32> = Mutex::new(0);
 +    {
 +        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-+        if *said < 5 {
++        if *said < 8 {
 +            *said += 1;
-+            tracing::info!(?role, size = ?views.size, level, constant, "a stand-in for the indirect light");
++            tracing::info!(?role, size = ?views.size, level, constant, gloss_fix, "a stand-in for the indirect light");
 +        }
 +    }
 +    list.keep(&pass.cells);
 +    list.keep(&pass.points);
++    list.keep(&pass.interior);
 +    let [strength, radius] = shade();
 +    let floats = [level, constant, strength, radius, 0.1, 0.45];
 +    let mut words = [0u32; WORDS];
@@ -951,7 +1237,44 @@ index 0000000..9a6beeb
 +    // program has just used both views, so their textures are in the states
 +    // these views need; buffers the list keeps.
 +    unsafe {
++        if matches!(role, Role::Reflect(_)) {
++            let mut gwords = words;
++            gwords[6] = views.size[0];
++            gwords[7] = views.size[1];
++            gwords[11] = 2u32; // is_smooth_refl=1, direct_stencil=0 (uses cached interior_buf)
++            uav_barrier(l);
++            l.SetComputeRootSignature(&pass.root_gloss);
++            l.SetComputeRoot32BitConstants(0, 16, gwords.as_ptr().cast(), 0);
++            l.SetComputeRootDescriptorTable(1, views.depth);
++            l.SetComputeRootDescriptorTable(2, views.depth);
++            l.SetComputeRootDescriptorTable(3, views.image);
++            l.SetComputeRootUnorderedAccessView(4, pass.cells.GetGPUVirtualAddress());
++            l.SetComputeRootUnorderedAccessView(5, pass.points.GetGPUVirtualAddress());
++            l.SetComputeRootUnorderedAccessView(6, pass.interior.GetGPUVirtualAddress());
++            l.SetPipelineState(&pass.clamp_spec);
++            l.Dispatch(views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++            uav_barrier(l);
++            return true;
++        }
 +        uav_barrier(l);
++        if gloss_fix && matches!(role, Role::Resolve { .. }) {
++            let mut gwords = words;
++            gwords[6] = views.size[0];
++            gwords[7] = views.size[1];
++            gwords[11] = u32::from(views.stencil.is_some());
++            l.SetComputeRootSignature(&pass.root_gloss);
++            l.SetComputeRoot32BitConstants(0, 16, gwords.as_ptr().cast(), 0);
++            l.SetComputeRootDescriptorTable(1, views.depth);
++            l.SetComputeRootDescriptorTable(2, views.stencil.unwrap_or(views.depth));
++            l.SetComputeRootDescriptorTable(3, views.image);
++            l.SetComputeRootUnorderedAccessView(4, pass.cells.GetGPUVirtualAddress());
++            l.SetComputeRootUnorderedAccessView(5, pass.points.GetGPUVirtualAddress());
++            l.SetComputeRootUnorderedAccessView(6, pass.interior.GetGPUVirtualAddress());
++            l.SetPipelineState(&pass.cache_interior);
++            l.Dispatch(20, 12, 1);
++            uav_barrier(l);
++            INTERIOR_READY.store(true, std::sync::atomic::Ordering::Relaxed);
++        }
 +        l.SetComputeRootSignature(&pass.root);
 +        l.SetComputeRoot32BitConstants(0, WORDS as u32, words.as_ptr().cast(), 0);
 +        l.SetComputeRootDescriptorTable(1, views.depth);
@@ -972,12 +1295,32 @@ index 0000000..9a6beeb
 +                run(&pass.keep, 8, 9, 1);
 +                run(&pass.mean, 1, 1, 1);
 +            }
-+            Role::Resolve => {
++            Role::Resolve { .. } => {
 +                if constant == 0.0 {
 +                    run(&pass.place, 8, 9, 1);
 +                    run(&pass.gather, 20, 45, 1);
 +                }
 +                run(&pass.raise, views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++            }
++            Role::Reflect(_) => unreachable!(),
++        }
++        if gloss_fix && constant == 0.0 && matches!(role, Role::Resolve { .. }) {
++            if let Some(rough_spec) = views.rough_spec {
++                let mut gwords = words;
++                gwords[6] = views.size[0];
++                gwords[7] = views.size[1];
++                gwords[11] = u32::from(views.stencil.is_some()); // direct_stencil, is_smooth_refl=0
++                l.SetComputeRootSignature(&pass.root_gloss);
++                l.SetComputeRoot32BitConstants(0, 16, gwords.as_ptr().cast(), 0);
++                l.SetComputeRootDescriptorTable(1, views.depth);
++                l.SetComputeRootDescriptorTable(2, views.stencil.unwrap_or(views.depth));
++                l.SetComputeRootDescriptorTable(3, rough_spec);
++                l.SetComputeRootUnorderedAccessView(4, pass.cells.GetGPUVirtualAddress());
++                l.SetComputeRootUnorderedAccessView(5, pass.points.GetGPUVirtualAddress());
++                l.SetComputeRootUnorderedAccessView(6, pass.interior.GetGPUVirtualAddress());
++                l.SetPipelineState(&pass.clamp_spec);
++                l.Dispatch(views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++                uav_barrier(l);
 +            }
 +        }
 +    }
@@ -1115,7 +1458,7 @@ index 848e6fa..6636901 100644
      tag: u32,
      described: u32,
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 81ec394..26043f9 100644
+index 81ec394..0631421 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
 @@ -434,6 +434,8 @@ pub(crate) struct State {
@@ -1240,7 +1583,7 @@ index 81ec394..26043f9 100644
                  if crate::rt::is_positions_slot(slot) {
                      // Ours: the positions' pool, or the instance array of the top level bound
                      // to structure view k (`crate::rt`; a replacement that declares positions).
-@@ -4464,6 +4505,151 @@ impl State {
+@@ -4464,6 +4505,199 @@ impl State {
          #[cfg(feature = "diagnostics")]
          self.note_views(list, true, None);
          DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -1259,10 +1602,17 @@ index 81ec394..26043f9 100644
 +    /// and the scene's depth found in its tables, as views of the host heap.
 +    /// False if nothing was recorded.
 +    fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
-+        use crate::ambient::{DEPTH, LIGHT, RADIANCE, Role, Views};
++        use crate::ambient::{
++            DEPTH, DEPTH_LEGACY, LIGHT, LIGHT_CB, RADIANCE, REFLECT_DEPTH, ROUGH_SPEC, ROUGH_SPEC_CB, Role, STENCIL,
++            Views, floor_gloss_fix_on,
++        };
 +        let Some(t) = p.stages.first().map(|s| s.translated()) else {
 +            return false;
 +        };
++        let gloss_fix = floor_gloss_fix_on();
++        if matches!(role, Role::Reflect(_)) && !gloss_fix {
++            return false;
++        }
 +        // A view of a depth-stencil texture's stencil plane is no depth.
 +        let stencil = |view: &View| match view {
 +            View::Shader(_, Some(d)) => matches!(crate::resource::pc_format(d[0]), 22 | 47) || (d[1] == 4 && d[6] == 1),
@@ -1312,17 +1662,16 @@ index 81ec394..26043f9 100644
 +            let desc = unsafe { res.GetDesc() };
 +            Some((desc, host.gpu_handle(index)))
 +        };
-+        let at = match role {
-+            Role::Resolve => LIGHT,
-+            Role::Radiance => RADIANCE,
-+        };
 +        // (R32_UINT holding R9G9B9E5; R11G11B10_FLOAT.)
-+        let format = if role == Role::Resolve { 42 } else { 26 };
-+        // A variant of the program may bind its image elsewhere in its tables
-+        // (as the reflections' miss program's do in Darner): where the usual
-+        // place has none, the first table entry that fits (a 2D image of the
-+        // role's format), counted as "elsewhere".
-+        let usual = entry(ResourceType::Uav, at, false);
++        let format = if matches!(role, Role::Resolve { .. } | Role::Reflect(_)) { 42 } else { 26 };
++        let usual = match role {
++            Role::Resolve { cb } => entry(ResourceType::Uav, if cb { LIGHT_CB } else { LIGHT }, false),
++            Role::Radiance => entry(ResourceType::Uav, RADIANCE, false),
++            Role::Reflect(kind) => kind
++                .slots()
++                .iter()
++                .find_map(|&at| entry(ResourceType::Uav, at, false).filter(|(d, _)| d.Format.0 == 42)),
++        };
 +        let missed = why.get();
 +        let found = usual.or_else(|| {
 +            let other = t
@@ -1357,12 +1706,24 @@ index 81ec394..26043f9 100644
 +                )
 +        };
 +        let depth = match role {
-+            Role::Resolve => entry(ResourceType::Srv, DEPTH, true).or_else(|| {
++            Role::Resolve { .. } => (if gloss_fix {
++                entry(ResourceType::Srv, DEPTH, true).or_else(|| entry(ResourceType::Srv, DEPTH_LEGACY, true))
++            } else {
++                entry(ResourceType::Srv, DEPTH_LEGACY, true)
++            })
++            .or_else(|| {
 +                t.used
 +                    .iter()
 +                    .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
 +                    .filter_map(|u| entry(ResourceType::Srv, (u.slot, u.table_offset_dwords), true))
 +                    .find(|(d, _)| depth_like(d) && (d.Width, d.Height) == (of.Width, of.Height))
++            }),
++            Role::Reflect(_) => entry(ResourceType::Srv, REFLECT_DEPTH, true).or_else(|| {
++                t.used
++                    .iter()
++                    .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
++                    .filter_map(|u| entry(ResourceType::Srv, (u.slot, u.table_offset_dwords), true))
++                    .find(|(d, _)| depth_like(d) && d.Width >= of.Width && d.Height >= of.Height)
 +            }),
 +            Role::Radiance => Some((of, image)),
 +        };
@@ -1370,14 +1731,42 @@ index 81ec394..26043f9 100644
 +            ambient_note(role, 8);
 +            return false;
 +        };
-+        if of.Format.0 != format
-+            || of.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
-+            || (seen.Width, seen.Height) != (of.Width, of.Height)
-+        {
++        let size_ok = if matches!(role, Role::Reflect(_)) {
++            seen.Width >= of.Width && seen.Height >= of.Height
++        } else {
++            (seen.Width, seen.Height) == (of.Width, of.Height)
++        };
++        if of.Format.0 != format || of.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || !size_ok {
 +            once!(?role, format = of.Format.0, "no stand-in for the indirect light: another image");
 +            ambient_note(role, 9);
 +            return false;
 +        }
++        let stencil = (gloss_fix && matches!(role, Role::Resolve { .. }))
++            .then(|| {
++                entry(ResourceType::Srv, STENCIL, false)
++                    .filter(|(d, _)| {
++                        d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
++                            && matches!(d.Format.0, 19 | 20 | 21 | 44 | 45 | 47)
++                            && d.Width >= of.Width
++                            && d.Height >= of.Height
++                    })
++                    .map(|(_, h)| h)
++            })
++            .flatten();
++        let rough_spec = if gloss_fix {
++            match role {
++                Role::Resolve { cb } => entry(ResourceType::Uav, if cb { ROUGH_SPEC_CB } else { ROUGH_SPEC }, false)
++                    .filter(|(d, _)| {
++                        d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
++                            && d.Format.0 == 42
++                            && (d.Width, d.Height) == (of.Width, of.Height)
++                    })
++                    .map(|(_, h)| h),
++                _ => None,
++            }
++        } else {
++            None
++        };
 +        ambient_note(role, 0);
 +        crate::ambient::after(
 +            list,
@@ -1385,6 +1774,8 @@ index 81ec394..26043f9 100644
 +            &Views {
 +                image,
 +                depth,
++                stencil,
++                rough_spec,
 +                size: [of.Width as u32, of.Height],
 +                depth_size: [seen.Width as u32, seen.Height],
 +            },
@@ -1392,7 +1783,7 @@ index 81ec394..26043f9 100644
      }
  
      /// With the pass recorder on (`crate::passrec`), before an execution of
-@@ -5261,6 +5447,17 @@ impl State {
+@@ -5261,6 +5495,17 @@ impl State {
          };
          #[cfg(feature = "diagnostics")]
          self.trace("mesh", x, 0);
@@ -1410,7 +1801,7 @@ index 81ec394..26043f9 100644
          let ran = self.prepare_for(list, false, true)
              && match list.list.cast::<ID3D12GraphicsCommandList6>() {
                  Ok(l6) => {
-@@ -5295,6 +5492,222 @@ impl State {
+@@ -5295,6 +5540,222 @@ impl State {
          }
      }
  
@@ -1633,7 +2024,7 @@ index 81ec394..26043f9 100644
      fn roots_ref(&self, compute: bool) -> &Vec<Root> {
          if compute {
              &self.compute
-@@ -6695,6 +7108,289 @@ impl State {
+@@ -6695,6 +7156,289 @@ impl State {
      /// occlusion queries open there note it (`crate::query::drawn`), with
      /// the host pipeline's depth, stencil and blend state and the targets
      /// it drew into (diagnostics).
@@ -1923,7 +2314,7 @@ index 81ec394..26043f9 100644
      pub(crate) fn queried(&self, list: &HostList, ran: bool) {
          if !list.queries().open() {
              return;
-@@ -7006,6 +7702,11 @@ impl State {
+@@ -7006,6 +7750,11 @@ impl State {
          arguments: u64,
          count: Option<u64>,
      ) -> bool {
@@ -1935,7 +2326,7 @@ index 81ec394..26043f9 100644
          // Skip before the argument clamp can mutate the indirect buffer.
          if crate::pipeline::is_skipped(self.pipeline as This) {
              #[cfg(feature = "diagnostics")]
-@@ -7085,6 +7786,26 @@ impl State {
+@@ -7085,6 +7834,26 @@ impl State {
              return false;
          };
          let offset = args.offset(arguments);
@@ -1962,7 +2353,7 @@ index 81ec394..26043f9 100644
          // A dispatch by a program that takes the number of its first group,
          // which may have more groups than the host runs in one dimension:
          // in parts if its program's record can pass that
-@@ -7214,6 +7935,13 @@ impl State {
+@@ -7214,6 +7983,13 @@ impl State {
          self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
          if kind == DISPATCH {
              DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -1976,7 +2367,7 @@ index 81ec394..26043f9 100644
          } else {
              DRAWN.fetch_add(1, Ordering::Relaxed);
          }
-@@ -7296,6 +8024,212 @@ fn split_report(frames: f64) {
+@@ -7296,6 +8072,216 @@ fn split_report(frames: f64) {
      );
  }
  
@@ -2076,14 +2467,18 @@ index 81ec394..26043f9 100644
 +/// no table; 3: no heap or index; 4: past the host's title slots; 5: no
 +/// mirror; 6: not a view of a resource; 8: no depth; 9: another image).
 +/// Said every 100 resolves.
-+static AMBIENT_NOTES: [[AtomicU64; 10]; 2] = [const { [const { AtomicU64::new(0) }; 10] }; 2];
++static AMBIENT_NOTES: [[AtomicU64; 10]; 3] = [const { [const { AtomicU64::new(0) }; 10] }; 3];
 +
 +fn ambient_note(role: crate::ambient::Role, why: usize) {
-+    let r = usize::from(role == crate::ambient::Role::Radiance);
++    let r = match role {
++        crate::ambient::Role::Resolve { .. } => 0,
++        crate::ambient::Role::Radiance => 1,
++        crate::ambient::Role::Reflect(_) => 2,
++    };
 +    let n = AMBIENT_NOTES[r][why.min(9)].fetch_add(1, Ordering::Relaxed);
 +    if r == 0 && why == 0 && (n + 1) % 100 == 0 || r == 0 && why != 0 && n < 3 {
 +        let take = |r: usize| AMBIENT_NOTES[r].iter().map(|a| a.load(Ordering::Relaxed)).collect::<Vec<_>>();
-+        tracing::info!(resolve = ?take(0), radiance = ?take(1), "stand-in for the indirect light: runs and misses (ran, used, table, heap, past, mirror, view, elsewhere, depth, image)");
++        tracing::info!(resolve = ?take(0), radiance = ?take(1), reflect = ?take(2), "stand-in for the indirect light: runs and misses (ran, used, table, heap, past, mirror, view, elsewhere, depth, image)");
 +    }
 +}
 +
@@ -4247,15 +4642,16 @@ index c394cc5..b226f4b 100644
          Arc::new(Pending::new(vec![shader], None))
      }
 diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
-index 3b6438c..4627113 100644
+index 3b6438c..450b3e1 100644
 --- a/crates/larp-gpu/src/pipeline/manifest.rs
 +++ b/crates/larp-gpu/src/pipeline/manifest.rs
-@@ -51,7 +51,19 @@ const STALE: &str = "another build's, replaced at the next save";
+@@ -51,7 +51,20 @@ const STALE: &str = "another build's, replaced at the next save";
  /// Variables of these names change nothing a blob's name follows from:
  /// runtime knobs, logging, stall and crash diagnostics, and this switch
  /// itself.
 -const RUNTIME_ONLY: [&str; 19] = [
-+const RUNTIME_ONLY: [&str; 34] = [
++const RUNTIME_ONLY: [&str; 35] = [
++    "LARP_FLOOR_GLOSS_FIX",
 +    "LARP_MAX_TEX_DIM",
 +    "LARP_COMPUTE_WAIT_MS",
 +    "LARP_PIPELINE_DROP_LATE",
@@ -4271,7 +4667,7 @@ index 3b6438c..4627113 100644
      "LARP_PRELOAD",
      "LARP_KEEP_GRAPHICS_PIPELINES",
      "LARP_KEEP_DRAWN_PIPELINES",
-@@ -67,13 +79,16 @@ const RUNTIME_ONLY: [&str; 19] = [
+@@ -67,13 +80,16 @@ const RUNTIME_ONLY: [&str; 19] = [
      "LARP_TRACY_FINE",
      "LARP_TRACY_WAIT",
      "LARP_WARM_MANIFEST",
