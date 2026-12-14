@@ -548,8 +548,8 @@
                 </Viewbox>
                 <StackPanel>
                   <TextBlock Style="{StaticResource Body}">
-                    <Run Text="Vagenis580 (v1.0.0-rc.1)." Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
-                    <Run Text="Roda entre 10 e 22 fps sem FG na RX 580 8 GB (com DCC/HTILE, anti-device-removed e FSR 3.1.6 FG opcional nas Opções)."/>
+                    <Run Text="Vagenis580 (v1.0.0)." Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
+                    <Run Text="Otimizado para AMD RX 580 8 GB: Mesh-as-VS Indexado (PTVC), DCC/HTILE, Polaris L1 direto, anti-device-removed e FSR 3.1.6 FG opcional nas Opções."/>
                   </TextBlock>
                   <StackPanel x:Name="KnownList" Visibility="Collapsed" Margin="0,10,0,0">
                     <TextBlock Style="{StaticResource Bullet}" Text="•  Quando a placa para (device removed), o jogo fecha e o lançador avisa. Abra de novo e, se puder, junte os logs."/>
@@ -601,12 +601,12 @@
                 <TextBlock Text="Buffer de mesh emulation (por banco)" Style="{StaticResource Label}" Margin="0,4,0,6"/>
                 <Border Style="{StaticResource SegGroup}">
                   <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptMeshBank96" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="96 MB (192 total)"/>
-                    <RadioButton x:Name="OptMeshBank128" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="128 MB (256, padrão)"/>
+                    <RadioButton x:Name="OptMeshBank96" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="96 MB (192, padrão)"/>
+                    <RadioButton x:Name="OptMeshBank128" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="128 MB (256 total)"/>
                     <RadioButton x:Name="OptMeshBank192" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="192 MB (384 total)"/>
                   </StackPanel>
                 </Border>
-                <TextBlock Text="São 2 bancos fixos na VRAM. 128 MB economiza 128 MB de VRAM em relação à 1.2.0." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
+                <TextBlock Text="São 2 bancos fixos na VRAM. Com Mesh-as-VS indexado, 96 MB economiza 192 MB de VRAM em relação à 1.2.0." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
                 <TextBlock Text="Barreira de sincronização dos mesh shaders" Style="{StaticResource Label}"/>
                 <Border Style="{StaticResource SegGroup}">
                   <StackPanel Orientation="Horizontal">

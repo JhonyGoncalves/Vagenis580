@@ -6,7 +6,7 @@ param(
     [string]$SourceDataDir = "C:\Users\Jhony Estudos\Downloads\gta6\LMScenova-Larp\data",
     [int]$RunSeconds = 180,
     [int]$CaptureIntervalSec = 25,
-    [string]$MeshBankMb = "128",
+    [string]$MeshBankMb = "96",
     [string]$MeshBarrier = "default",
     [string]$StreamBudget = "default",
     [string]$GpuFaultDebug = "off"

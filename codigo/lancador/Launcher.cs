@@ -533,7 +533,7 @@ timecycle_quality = low
         sealed class Options
         {
             public string Console = "series-s", FrameRate = "30", StreamBudget = "2560", Language = "auto",
-                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", FrameGen = "off", GpuFaultDebug = "off";
+                MeshBankMb = "96", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", FrameGen = "off", GpuFaultDebug = "off";
 
             public static Options Read(string file, out string error)
             {

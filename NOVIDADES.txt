@@ -3,6 +3,19 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 1.0.0 (Vagenis580 — Edição Estável RX 580 8 GB: Mesh-as-VS Indexado, Polaris L1 Direto e Blindagem de Descritores) ==
+- Reescrita de Emulação de Mesh Shaders (Mesh-as-Vertex-Shader Indexado — `LARP_MESH_VS`):
+  - Passe de compute `indices_only` grava apenas índices `R32_UINT` contíguos (`(group << 10) | vertex_idx`, triângulos culled = `(0,0,0)`), reduzindo blocos de grupo de `14–35 KB` para `1,5 KB` (10×–23× menos banda GDDR5 e ~84× menos estouros de banco).
+  - Vertex Shader nativo (`HwStage::Vs`) com entrada de 3 instruções (`SV_VertexID`), zero `rawBufferLoad`, zero branch de culling e uso completo do **Post-Transform Vertex Cache** de hardware da RX 580 (**~6× menos execuções de vertex shader** por meshlet), com `DrawIndexedInstanced` + `ExecuteIndirect` indexado (`MESH_DRAW_BYTES = 20`) e fallback automático para `mesh_pull_vs` em qualquer PSO recusado (0 erros no `vkd3d.log`).
+  - Corrigida invalidação de cache `self.input_index = None` e `base_word` em `draw.rs`, `SYNC_INDEX_INPUT | ACCESS_INDEX_BUFFER` em `barriers.rs` e remoção de bypass de `v_readfirstlane_b32` em `lower.rs`.
+- Otimizações específicas Polaris GCN 4 & Blindagem de Memória/Descritores:
+  - **Polaris L1 direto (`LARP_COHERENT_VIEWS`):** desligado por padrão em GPUs Wave64-only (`host_min_wave() >= 64`) pois a Polaris roda cada workgroup em uma única CU com cache L1 vetorial compartilhado (elimina bypasses `GLC=1` desnecessários que só existem para WGPs dual-CU de RDNA).
+  - **Blindagem de buffer-views em voo (`larp#6652`):** `slotfree` + `descriptor/host.rs` mantêm descritores e strides de buffer-views liberados vivos até o retorno ao pool, eliminando artefatos/page faults de use-after-free.
+  - **Propagação de escritas ao heap alimentado (`larp#6653`):** `watch.rs::write_told` agora notifica `heapfeed::layer_wrote`.
+  - **Reserva atômica de orçamento de VRAM (`larp-amd PR 727`):** `cardmem.rs::reserve_placement` com `fetch_update` protege o teto de 80% nos 8 GB da RX 580.
+  - **Watchdog anti-travamento de pipelines (`HOLD_STUCK = 180s`):** impede que PCs com 16 GB de RAM fiquem presos indefinidamente na tela de carregamento (`pipeline/make.rs`).
+  - **Buffer padrão de mesh reduzido para `96 MB` por banco (`192 MB` totais):** libera mais **64 MB de VRAM** na RX 580 graças aos blocos indexados menores.
+
 == 1.0.0-rc.1 (Vagenis580 — Blocos 1–3: Fim do device removed, DCC/HTILE, Equilíbrio Dia/Noite e FSR 3.1.6 FG Opcional) ==
 - Estabilidade crítica (Bloco 1 — validado em sessões longas sem device removed):
   - Sincronização cross-queue de desmapeamento de tiles esparsos (`tiles_behind_copies`

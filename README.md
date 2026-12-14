@@ -4,7 +4,7 @@
 
 **Continuação dedicada à AMD Radeon RX 580 8 GB (arquitetura Polaris), fork de [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) sobre o [larp](https://github.com/larpcity/larp).**
 
-> **Versão atual:** Release Candidate **`v1.0.0-rc.1`** (branch `Vagenis580`, versionamento próprio rumo à `1.0.0`).
+> **Versão atual:** **`v1.0.0`** (release estável dedicada à AMD Radeon RX 580 8 GB, branch `Vagenis580`).
 > **Nenhum arquivo do jogo vem neste repositório ou nas releases.** Você precisa da sua própria cópia legítima da versão de Xbox Series (build `1.0.2.1`).
 
 ---
@@ -14,12 +14,12 @@
 ### Stack e Base Upstream
 | Componente | Base | Modificações `Vagenis580` |
 |---|---|---|
-| **Núcleo (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — emulação de mesh shaders, `WaveSize(64)` completo (`wave32_on_64.hlsli`), bloqueio de `RayQuery` sem DXR + variantes `no-rt/`, `Ubfe`/`Ibfe` nativo, `LARP_MAX_TEX_DIM`, `DCC/HTILE` (`larp#5502`), sincronização cross-queue `sparse.rs` anti-`device removed`, `Batch PHI Retries`, `gather_fast` + `floor_gloss_fix`, cap de 50 ms (`LARP_COMPUTE_WAIT_MS`). |
+| **Núcleo (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — **Mesh-as-VS Indexado (`DrawIndexedInstanced` + PTVC)**, `WaveSize(64)` completo (`wave32_on_64.hlsli`), Polaris L1 direto (`LARP_COHERENT_VIEWS` off em Wave64-only), bloqueio de `RayQuery` sem DXR + `no-rt/`, `Ubfe`/`Ibfe` nativo, `LARP_MAX_TEX_DIM`, `DCC/HTILE` (`larp#5502`), sincronização cross-queue `sparse.rs`, blindagem `slotfree` (`#6652`) + `watch` (`#6653`), `cardmem` atômico, `HOLD_STUCK=180s`, `gather_fast` + `floor_gloss_fix`, cap de 50 ms (`LARP_COMPUTE_WAIT_MS`). |
 | **Camada D3D12 → Vulkan** | `vkd3d-proton` `v3.2` (`16ff748b`) | [codigo/vkd3d-proton-rx580.patch](codigo/vkd3d-proton-rx580.patch) — compatibilidade sem `VK_KHR_maintenance5/6`, alocação dinâmica acima de 64 pipelines em lote, proteção contra re-hook recursivo em `vkd3d_maintenance5_compat_install` e fallback CBV→SSBO. |
 | **Swapchain / Janela** | `DXVK 2.6.2` (`dxgi.dll`) | Sem alterações. |
 | **Lançador (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — UI redesenhada sob sistema Carvão & Cinábrio (plano, sem sombras/gradientes), simples no início e completa em **Opções**, updater apontado para `JhonyGoncalves/Vagenis580`. |
 
-### Avanços Implementados (Fases A → H / `v1.0.0-rc.1`)
+### Avanços Implementados (Fases A → I / `v1.0.0`)
 1. **Fase A (`v1.0.0-pre.2`) — Base `v1.3.1` & Gestão de VRAM (< 10 GB):**
    - Rebase completo do núcleo da `v1.2.4` (`1c9c236d`) para `release/amd-v1.3.1` (`87f901788e88`), ativando **`LARP_RESIDENCY_ALIAS_POOL=1`** por padrão (aliviando o colapso de FPS em placas `< 10 GB` de VRAM; `session watch` validou `433 MB` no pool alias compartilhado na RX 580 2048SP).
    - Redução padrão de `LARP_MESH_BANK_MB` de `192` para **`128 MB` por banco** (`2 × 128 = 256 MB` em vez de `384 MB` → **-128 MB de VRAM fixa**).
@@ -52,6 +52,10 @@
    - **Fim do `device removed` (`0x887A0005`) em sessões longas:** sincronização cross-queue de desmapeamento de tiles esparsos (`tiles_behind_copies` + `geometry_tiles_sent` em `sparse.rs` e `host.rs`, de `MiniXS rc.8`/`vodka 0.7.0`/`JLVI 0.5.2`) + guards D3D12 em `list.rs` (`larp#6533`) + `RWBuffer<uint>` nas listas de tiles de sombra solar (`larp#6313`) + `v_permlane` Wave64 (`larp#6294`).
    - **Compressão nativa Polaris (`DCC/HTILE`, `larp#5502`) & `Batch PHI Retries` (`larp#3426`):** preserva `LAYOUT_SHADER_RESOURCE` sem degradar para `GENERIC_READ`, economizando banda GDDR5; agrupa retentativas de PHI em uma passada na tradução de shaders.
    - **Equilíbrio Dia/Noite & Polimento de Entrada/Lançador:** `points[POINTS_READY]` no `gather_fast`, remoção de pontinhos vermelho-neon em `is_garbage()`, `LARP_EXPOSURE=0.60` + `LARP_AMBIENT_FLOOR=0.09` (céu azul de manhã e noite natural), `SetThreadExecutionState` (tela sempre acesa em `lifecycle.rs`), zeramento de `MOUSE_BUTTONS` em `WM_KILLFOCUS`/`WM_ACTIVATE` (fim de LMB/RMB travado no Alt+Tab) e toggle opcional de **FSR 3.1.6 Frame Generation (2x)** + aviso de RAM 16 GB no lançador.
+9. **Fase I (`v1.0.0`) — Mesh-as-VS Indexado (PTVC), Polaris L1 Direto e Blindagem de Descritores/VRAM:**
+   - **Mesh-as-Vertex-Shader Indexado (`LARP_MESH_VS`, padrão ON):** reescrita completa da emulação de mesh sobre `DrawIndexedInstanced` + `ExecuteIndirect` indexado (`MESH_DRAW_BYTES = 20`) com índices `R32_UINT` (`(group << 10) | vertex_idx`, culled `(0,0,0)`): reduz blocos de grupo de `14–35 KB` para `1,5 KB` (10×–23× menos banda GDDR5), usa o **Post-Transform Vertex Cache** de hardware da RX 580 (~6× menos invocações de VS por meshlet), sincroniza `SYNC_INDEX_INPUT | ACCESS_INDEX_BUFFER`, invalida `self.input_index` após cada lote e faz fallback automático para `mesh_pull_vs` em qualquer PSO recusado (`vkd3d.log = 0 erros`).
+   - **Polaris GCN 4 L1 Direto (`LARP_COHERENT_VIEWS`):** desativa `globallycoherent` (`GLC=1`) por padrão em GPUs Wave64-only (`host_min_wave() >= 64`), evitando bypass desnecessário da cache L1 compartilhada por CU da Polaris.
+   - **Blindagem de Descritores e VRAM (`larp#6652`, `#6653`, `larp-amd PR 727` & `4.7.3`):** mantém buffer-views liberados vivos até o retorno do `slotfree`, propaga escritas de `watch::write_told` ao `heapfeed`, torna atômica a reserva de orçamento de VRAM em `cardmem.rs`, adiciona watchdog `HOLD_STUCK = 180s` em `pipeline/make.rs` e reduz `LARP_MESH_BANK_MB` padrão para **`96 MB` por banco** (`192 MB` totais, **-192 MB vs. 1.2.0**).
 
 ### Bateria Automatizada de Testes (`tests/`)
 ```powershell
@@ -84,6 +88,9 @@ Se você só quer jogar na sua **RX 580 8 GB** e entender de forma simples o que
 - **Sessões longas sem a placa travar (`device removed`) e banda de memória mais eficiente:**
   - Antes, a placa podia parar (`0x887A0005`) quando a fila de cópia ainda estava escrevendo uma textura que a fila principal já estava liberando. Agora o **Vagenis580 `v1.0.0-rc.1`** sincroniza essas filas antes de liberar blocos de memória, eliminando o `device removed` em testes longos.
   - Também preservamos a compressão nativa **DCC/HTILE** da RX 580 para economizar banda da GDDR5 e adicionamos o botão de **FSR 3.1.6 Frame Generation (2x)** nas **Opções** do lançador para quem quiser mais fluidez visual.
+- **Reescrita de Mesh Shaders para a RX 580 (`v1.0.0`) e menos artefatos de memória:**
+  - Como a RX 580 não possui *Mesh Shaders* em hardware, antes o emulador calculava todos os vértices em compute, gravava tudo na memória de vídeo (até 35 KB por grupo) e lia tudo de volta para desenhar. Na **`v1.0.0`**, o **Mesh-as-Vertex-Shader Indexado** grava apenas os índices (1,5 KB) e roda os vértices direto no hardware de *Vertex Shader* usando o cache interno de vértices da placa — reduzindo drasticamente o tráfego na GDDR5 e liberando mais **64 MB de VRAM** (`96 MB` por banco).
+  - Também desligamos o bypass de cache L1 feito apenas para placas RDNA mais novas (acelerando shaders de compute na Polaris) e blindamos descritores liberados em voo (`larp#6652`) para evitar falhas visuais e travamentos.
 - **Lançador simples para começar, completo para ajustar:**
   - Se você é novo: basta extrair o `.zip`, abrir o `LMScenova-Larp.exe`, mostrar a pasta onde está o `game_scarlett_master.exe` e clicar em **Jogar**. Tudo já vem calibrado para a RX 580 8 GB.
   - Se você gosta de mexer nas configurações: na aba **Opções** você controla o limite de VRAM (`stream_budget`), o tamanho do buffer de mesh (`96` / `128` / `192 MB`), a barreira de sincronização, o limite de 50 ms dos compute shaders e o modo de diagnóstico de falhas da GPU.

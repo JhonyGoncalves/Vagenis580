@@ -3,6 +3,19 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0 (Vagenis580 — Stable RX 580 8 GB Release: Indexed Mesh-as-VS, Polaris L1 Direct & Descriptor Hardening) ==
+- Indexed Mesh-as-Vertex-Shader Rewrite (`LARP_MESH_VS`, default ON):
+  - `indices_only` compute pass writes contiguous `R32_UINT` indices (`(group << 10) | vertex_idx`, culled triangles `(0,0,0)`), shrinking per-group scratch blocks from `14–35 KB` down to `1.5 KB` (10x–23x less GDDR5 write bandwidth and ~84x fewer bank flushes).
+  - Native `HwStage::Vs` vertex shader reads only `SV_VertexID` (3 entry instructions, zero `rawBufferLoad`, zero cull branch), leveraging the RX 580 hardware **Post-Transform Vertex Cache** (~6x fewer vertex shader invocations per meshlet) across both `DrawIndexedInstanced` and indexed `ExecuteIndirect` (`MESH_DRAW_BYTES = 20`), with automatic `mesh_pull_vs` fallback on any refused PSO (`vkd3d.log = 0 errors`).
+  - Fixed `self.input_index = None` and `base_word` cache invalidation in `draw.rs`, added `SYNC_INDEX_INPUT | ACCESS_INDEX_BUFFER` in `barriers.rs`, and preserved `self.s.meets` accuracy on `v_readfirstlane_b32` in `lower.rs`.
+- Polaris GCN 4 Optimizations & Memory/Descriptor Hardening:
+  - **Polaris L1 Vector Cache (`LARP_COHERENT_VIEWS`):** disabled by default on Wave64-only GPUs (`host_min_wave() >= 64`) since Polaris executes workgroups on a single CU with shared L1 (eliminates RDNA dual-CU WGP `GLC=1` L1-bypass overhead).
+  - **In-flight buffer-view slot hold (`larp#6652`):** `slotfree` + `descriptor/host.rs` keep freed buffer-view host descriptors and strides alive until slot return, eliminating use-after-free artifacts and page faults.
+  - **Fed-heap write propagation (`larp#6653`):** `watch.rs::write_told` now forwards ranges to `heapfeed::layer_wrote`.
+  - **Atomic VRAM placement budget (`larp-amd PR 727`):** `cardmem.rs::reserve_placement` prevents racing threads from overshooting the 80% VRAM limit on 8 GB cards.
+  - **Pipeline hold watchdog (`HOLD_STUCK = 180s`):** prevents infinite loading-screen stalls on 16 GB RAM PCs (`pipeline/make.rs`).
+  - **Default `LARP_MESH_BANK_MB` lowered to `96 MB` per bank (`192 MB` total):** frees an extra **64 MB VRAM** on RX 580 thanks to compact indexed mesh blocks.
+
 == 1.0.0-rc.1 (Vagenis580 — Blocks 1–3: Anti-Device-Removed, DCC/HTILE, Day/Night Balance & Optional FSR 3.1.6 FG) ==
 - Critical stability (Block 1 — validated in long sessions with zero `device removed`):
   - Cross-queue sparse tile-unmap synchronization (`tiles_behind_copies` +
