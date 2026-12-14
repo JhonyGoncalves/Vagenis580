@@ -3,6 +3,33 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 1.0.0-rc.1 (Vagenis580 — Blocks 1–3: Anti-Device-Removed, DCC/HTILE, Day/Night Balance & Optional FSR 3.1.6 FG) ==
+- Critical stability (Block 1 — validated in long sessions with zero `device removed`):
+  - Cross-queue sparse tile-unmap synchronization (`tiles_behind_copies` +
+    `geometry_tiles_sent` in `sparse.rs` / `host.rs`, ported from `MiniXS rc.8` /
+    `vodka 0.7.0` / `JLVI 0.5.2`), eliminating `0x887A0005` (`device removed`) during
+    extended gameplay.
+  - D3D12 self-copy (`to == from`) and zero-flag `ClearDepthStencilView` guards
+    (`list.rs`, `larp#6533`).
+  - Sun-shadow tile list (`191ecaed66eea3b1` / `b8f3f7979d6bbc50`, `larp#6313`) switched
+    from `RWBuffer<float4>` to native `RWBuffer<uint>`, plus `v_permlane` Wave64
+    classification (`lower.rs`, `larp#6294`).
+- Performance & shader translation (Block 2):
+  - Preserved `LAYOUT_SHADER_RESOURCE` (**DCC/HTILE**, `larp#5502`) across `barriers.rs`,
+    `host.rs`, `texture.rs`, `dlss.rs`, `dlssfg.rs`, and `fsr.rs`, keeping Polaris
+    hardware color/depth compression intact on the GDDR5 bus.
+  - Batched PHI retries (`larp#3426`) in `lower.rs` to speed up shader lowering.
+- Day/Night visual balance & QoL polish (Block 3):
+  - `gather_fast` now writes `points[POINTS_READY]` (fixes pitch-black indoor nights);
+    `is_garbage()` also scrubs pure neon-red edge speckles at night.
+  - Balanced day/night lighting (`LARP_EXPOSURE=0.60`, `LARP_AMBIENT_FLOOR=0.09`):
+    crisp blue daytime sky with clouds and natural nighttime contrast.
+  - Keep display awake during gameplay (`SetThreadExecutionState` in `lifecycle.rs`)
+    and clear stuck LMB/RMB mouse buttons on focus loss (`WM_KILLFOCUS` / `WM_ACTIVATE`
+    in `gameinput/mouse.rs`).
+  - Launcher (`LMScenova-Larp.exe`): added optional **FSR 3.1.6 Frame Generation (2x)**
+    toggle in Options and 16 GB RAM pagefile advisory.
+
 == 1.0.0-pre.8 (Vagenis580 — Phase G: Smooth SSAO Shadows, Night Green-Speckle Fix & FPS Package) ==
 - Shadow quality & night artifact fixes:
   - Kept `CS_TemporalResolve2_Opaque_FrameStatistics` active when `floor_gloss_fix`

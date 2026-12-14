@@ -4,7 +4,7 @@
 
 **Dedicated AMD Radeon RX 580 8 GB (Polaris) continuation, forked from [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) and built on [larpcity/larp](https://github.com/larpcity/larp).**
 
-> **Current version:** pre-release **`v1.0.0-pre.8`** (`Vagenis580` branch, independent SemVer track toward `1.0.0`).
+> **Current version:** Release Candidate **`v1.0.0-rc.1`** (`Vagenis580` branch, independent SemVer track toward `1.0.0`).
 > **No game files are included.** You must supply your own legitimate Xbox Series copy (build `1.0.2.1`).
 
 ---
@@ -14,12 +14,12 @@
 ### Stack & Upstream Base
 | Component | Base | `Vagenis580` Changes |
 |---|---|---|
-| **Core (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — mesh shader emulation, full Polaris `WaveSize(64)` support (`wave32_on_64.hlsli`), non-RT `RayQuery` gating + `no-rt/` builds, native DXIL `Ubfe`/`Ibfe`, `LARP_MAX_TEX_DIM`, `ambient_safe`, 50 ms compute cap. |
+| **Core (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — mesh shader emulation, full Polaris `WaveSize(64)` (`wave32_on_64.hlsli`), non-RT `RayQuery` gating + `no-rt/` builds, native DXIL `Ubfe`/`Ibfe`, `LARP_MAX_TEX_DIM`, `DCC/HTILE` (`larp#5502`), cross-queue `sparse.rs` sync against `device removed`, `Batch PHI Retries`, `gather_fast` + `floor_gloss_fix`, 50 ms compute cap. |
 | **D3D12 → Vulkan** | `vkd3d-proton` `v3.2` (`16ff748b`) | [codigo/vkd3d-proton-rx580.patch](codigo/vkd3d-proton-rx580.patch) — `VK_KHR_maintenance5/6` compat layer with dynamic batch allocation (>64 pipelines), re-hook recursion guard in `vkd3d_maintenance5_compat_install`, CBV→SSBO retry. |
 | **Swapchain** | `DXVK 2.6.2` (`dxgi.dll`) | Unmodified. |
 | **Launcher (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — redesigned Charcoal & Cinnabar flat UI (simple Home for newcomers, complete RX 580 controls in Options), updater pointed at `JhonyGoncalves/Vagenis580`. |
 
-### Key Milestones (Phases A → G)
+### Key Milestones (Phases A → H / `v1.0.0-rc.1`)
 1. **Phase A (`v1.0.0-pre.2`) — `v1.3.1` Rebase & <10 GB VRAM Stability:**
    - Rebased from `v1.2.4` (`1c9c236d`) onto `release/amd-v1.3.1` (`87f901788e88`), enabling **`LARP_RESIDENCY_ALIAS_POOL=1`** by default (mitigates <10 GB VRAM FPS collapse; verified `433 MB` shared alias pool on RX 580 2048SP).
    - Reduced default `LARP_MESH_BANK_MB` from `192` to **`128 MB` per bank** (`256 MB` total instead of `384 MB` → **-128 MB fixed VRAM**).
@@ -44,6 +44,10 @@
    - **Full `floor_gloss_fix` activation:** kept `CS_TemporalResolve2_Opaque_FrameStatistics` active in `pipeline.rs` and accepted DXGI format `22` stencil in `draw.rs`, plus extended `is_garbage()` to scrub neon-green edge speckles on glossy surfaces at night.
    - **Cleaner, flicker-free crease AO (`ambient.rs`):** clamped max radius from `128 px` to `40 px`, default `0.55, 0.35`, 4×4 Bayer ordered dither, and `0.38` floor.
    - **Polaris FPS package:** `gather_fast` (`[numthreads(8, 8, 1)]` + `groupshared` LDS tiling + `rcp`/`rsqrt`, 100% Wave64 SIMD utilization) and targeted `uav_barrier_for` (`LARP_RT_SKIP_DEAD=0` kept after live RX 580 validation).
+8. **Phase H (`v1.0.0-rc.1`) — Cross-Queue Stability, DCC/HTILE, Day/Night Balance & QoL Polish:**
+   - **Eliminated `device removed` (`0x887A0005`) in long sessions:** cross-queue sparse tile-unmap sync (`tiles_behind_copies` + `geometry_tiles_sent` in `sparse.rs` / `host.rs`, from `MiniXS rc.8`/`vodka 0.7.0`/`JLVI 0.5.2`) + D3D12 guards in `list.rs` (`larp#6533`) + `RWBuffer<uint>` sun-shadow tile list (`larp#6313`) + `v_permlane` Wave64 classification (`larp#6294`).
+   - **Polaris `DCC/HTILE` compression (`larp#5502`) & `Batch PHI Retries` (`larp#3426`):** preserves `LAYOUT_SHADER_RESOURCE` for hardware color/depth compression on the GDDR5 bus; batches all failing PHI retries in a single shader lowering pass.
+   - **Day/Night balance & input/launcher polish:** `points[POINTS_READY]` in `gather_fast`, neon-red speckle scrub in `is_garbage()`, balanced `LARP_EXPOSURE=0.60` + `LARP_AMBIENT_FLOOR=0.09`, display-awake (`SetThreadExecutionState`), focus-loss `MOUSE_BUTTONS` reset (no stuck LMB/RMB on Alt+Tab), and optional **FSR 3.1.6 Frame Generation (2x)** toggle + 16 GB RAM pagefile advisory in Launcher Options.
 
 ---
 
@@ -52,6 +56,7 @@
 - **Less VRAM pressure and smoother sessions:** The RX 580 only has 8 GB of VRAM. Rebasing to `larp v1.3.1` brings the shared residency pool that prevents severe FPS drops on 8 GB cards, shrinking the mesh scratch buffer frees **128 MB** of VRAM right away, and silencing redundant driver warnings stops the launcher from writing 20+ MB of log spam to your drive every 10 minutes.
 - **No more 4–11 second freezes when exploring:** AMD's Polaris driver takes several seconds to compile new compute shaders. `Vagenis580` now waits at most **50 ms** for non-critical compute shaders and lets them finish in the background, while still waiting for visibility/culling shaders so trees and buildings don't pop out.
 - **Cleaner lighting and no more rejected RayQuery shaders:** Because the RX 580 has no hardware Ray Tracing, 64 replacement shaders using `RayQuery` were being rejected by `vkd3d-proton`, leaving lighting and reflection buffers uninitialized (causing magenta patches, blocky ground squares, and white-screen exposure blowouts). `v1.0.0-pre.5` gates those replacements on non-RT GPUs and ships clean `no-rt/` shadow-ray builds, alongside the `ambient.rs` `NaN/Inf` fixes, `WaveSize(64)` guards, and a tuned `2560 MB` default `stream_budget` to stop VRAM from spilling into system RAM.
+- **Long sessions without GPU hangs (`device removed`) and better memory bandwidth:** `v1.0.0-rc.1` synchronizes copy and direct queues before unmapping sparse tiles (eliminating `0x887A0005` crashes in long play), preserves hardware **DCC/HTILE** compression on the RX 580's GDDR5 bus, balances daytime sky and nighttime contrast, keeps the display awake, prevents stuck mouse buttons on Alt+Tab, and adds an optional **FSR 3.1.6 Frame Generation (2x)** toggle in Options.
 - **Easy for newcomers, full control for tinkerers:** Pick your game folder and click **Play** on the clean Home screen — or open **Options** to tune `stream_budget`, mesh bank size (`96`/`128`/`192 MB`), full UAV barriers, the 50 ms compute cap, and GPU fault diagnostics.
 
 ## Licenses & Credits

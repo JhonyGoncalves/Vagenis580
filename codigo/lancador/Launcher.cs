@@ -276,6 +276,8 @@ timecycle_quality = low
             Get<RadioButton>("OptTexDimDefault").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "default"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptTexDim2048").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "2048"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptTexDim1024").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "1024"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFgOff").Checked += (s, e) => { if (!loading) { options.FrameGen = "off"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFgFsr").Checked += (s, e) => { if (!loading) { options.FrameGen = "fsr"; SaveOptions(); ShowOptions(); } };
 
             options = Options.Read(Path.Combine(root, "options.ini"), out var optionsError);
             ShowOptions();
@@ -392,6 +394,8 @@ timecycle_quality = low
             Get<RadioButton>("OptTexDimDefault").IsChecked = options.MaxTexDim == "default";
             Get<RadioButton>("OptTexDim2048").IsChecked = options.MaxTexDim == "2048";
             Get<RadioButton>("OptTexDim1024").IsChecked = options.MaxTexDim == "1024";
+            Get<RadioButton>("OptFgOff").IsChecked = options.FrameGen == "off";
+            Get<RadioButton>("OptFgFsr").IsChecked = options.FrameGen == "fsr";
             loading = false;
         }
 
@@ -529,7 +533,7 @@ timecycle_quality = low
         sealed class Options
         {
             public string Console = "series-s", FrameRate = "30", StreamBudget = "2560", Language = "auto",
-                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", GpuFaultDebug = "off";
+                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", FrameGen = "off", GpuFaultDebug = "off";
 
             public static Options Read(string file, out string error)
             {
@@ -553,6 +557,7 @@ timecycle_quality = low
                     else if (key == "mesh_barrier" && (value == "default" || value == "full")) o.MeshBarrier = value;
                     else if (key == "compute_wait_ms" && (value == "50" || value == "0")) o.ComputeWaitMs = value;
                     else if (key == "max_tex_dim" && (value == "default" || value == "2048" || value == "1024")) o.MaxTexDim = value;
+                    else if (key == "frame_gen" && (value == "off" || value == "fsr")) o.FrameGen = value;
                     else if (key == "gpu_fault_debug" && (value == "off" || value == "on")) o.GpuFaultDebug = value;
                     else error = error ?? L.T("Linha {0} não vale: \"{1}\".", n, raw.Trim());
                 }
@@ -575,7 +580,7 @@ timecycle_quality = low
                 "; gpu_fault_debug: off ou on (ativa VKD3D_CONFIG=fault para diagnosticar travamentos da GPU).\r\n" +
                 "\r\nconsole = " + Console + "\r\nframe_rate = " + FrameRate + "\r\nstream_budget = " + StreamBudget +
                 "\r\nlanguage = " + Language + "\r\nmesh_bank_mb = " + MeshBankMb +
-                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\nmax_tex_dim = " + MaxTexDim + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
+                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\nmax_tex_dim = " + MaxTexDim + "\r\nframe_gen = " + FrameGen + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
         }
 
         void SaveOptions()
@@ -641,6 +646,19 @@ timecycle_quality = low
             if (File.Exists(SettingsFile)) return;
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile));
             File.WriteAllText(SettingsFile, SettingsSeed.Replace("\r\n", "\n").Replace("\n", "\r\n"), new UTF8Encoding(false));
+        }
+
+        void SyncFrameGenSetting()
+        {
+            if (!File.Exists(SettingsFile)) return;
+            try
+            {
+                var want = options.FrameGen == "fsr" ? "2x" : "off";
+                var text = File.ReadAllText(SettingsFile);
+                var updated = Regex.Replace(text, @"(?m)^(\s*frame_generation\s*=\s*).*$", "$1" + want);
+                if (updated != text) File.WriteAllText(SettingsFile, updated, new UTF8Encoding(false));
+            }
+            catch (Exception) { }
         }
 
         void ResetGraphics()
@@ -728,7 +746,8 @@ timecycle_quality = low
                 ("LARP_PIPELINE_DROP_LATE", "1"),
                 ("LARP_AMBIENT", "0.8"),
                 ("LARP_AMBIENT_HOLD", "0.65"),
-                ("LARP_EXPOSURE", "0.5"),
+                ("LARP_AMBIENT_FLOOR", "0.09"),
+                ("LARP_EXPOSURE", "0.60"),
                 // Verified on RX 580 (pre.8): LARP_RT_SKIP_DEAD=1 skips CS_ScreenProbes_TraceRays_BVH
                 // and causes a white screen from uninitialized probe buffers. Must stay 0!
                 ("LARP_RT_SKIP_DEAD", "0"),
@@ -748,6 +767,7 @@ timecycle_quality = low
             if (options.MeshBarrier == "full") env["LARP_MESH_BARRIER"] = "full";
             if (options.ComputeWaitMs != "0") env["LARP_COMPUTE_WAIT_MS"] = options.ComputeWaitMs;
             if (options.MaxTexDim != "default") env["LARP_MAX_TEX_DIM"] = options.MaxTexDim;
+            if (options.FrameGen == "fsr") env["LARP_FRAME_GENERATOR"] = "fsr";
             if (options.GpuFaultDebug == "on") env["VKD3D_CONFIG"] = "fault";
             return env;
         }
@@ -779,6 +799,7 @@ timecycle_quality = low
             try
             {
                 SeedSettings();
+                SyncFrameGenSetting();
                 foreach (var d in new[] { "cache", "data", "logs" }) Directory.CreateDirectory(Path.Combine(root, d));
                 SeedPipelines();
             }

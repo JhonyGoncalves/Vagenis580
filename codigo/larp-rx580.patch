@@ -194,10 +194,10 @@ index c1583fe..f0d7914 100644
      mut shader: emit::HostShader,
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
 new file mode 100644
-index 0000000..c6270de
+index 0000000..db5ad27
 --- /dev/null
 +++ b/crates/larp-gpu/src/ambient.rs
-@@ -0,0 +1,1238 @@
+@@ -0,0 +1,1243 @@
 +//! A stand-in for the indirect light the title traces rays for, on a host
 +//! without ray tracing (the RX 580 port).
 +//!
@@ -358,7 +358,7 @@ index 0000000..c6270de
 +fn floor() -> f32 {
 +    static FLOOR: OnceLock<f32> = OnceLock::new();
 +    *FLOOR.get_or_init(|| {
-+        let level = std::env::var("LARP_AMBIENT_FLOOR").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.15);
++        let level = std::env::var("LARP_AMBIENT_FLOOR").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.09);
 +        let level = if level.is_finite() { level.clamp(0.0, 2.0) } else { 0.15 };
 +        tracing::info!("stand-in for the indirect light: its least light around (LARP_AMBIENT_FLOOR) {level}");
 +        level
@@ -733,6 +733,7 @@ index 0000000..c6270de
 +        GroupMemoryBarrierWithGroupSync();
 +    }
 +    if (!valid) return;
++    if (at.x == 0u && at.y == 0u) points[POINTS_READY] = float4(1.0, 0.0, 0.0, 0.0);
 +    float inv_w = rcp(max(whole, 1e-6));
 +    light *= inv_w;
 +    toward *= inv_w;
@@ -972,9 +973,13 @@ index 0000000..c6270de
 +
 +bool is_garbage(float3 c) {
 +    if (any(isnan(c)) || any(isinf(c))) return true;
-+    // Scrub neon magenta and neon green speckle from no-RT CS_TemporalResolve2_Opaque
-+    if (c.g < 0.5 * min(c.r, c.b) && max(c.r, c.b) > 0.02) return true;
-+    if (c.g > 2.4 * max(c.r, c.b) && c.g > 0.03) return true;
++    float hi = max(c.r, max(c.g, c.b));
++    if (hi <= 0.015) return false;
++    // Scrub neon magenta, neon green, and pure neon red speckle from no-RT CS_TemporalResolve2_Opaque
++    // (preserves warm orange/yellow lamps where c.g >= 0.35 * c.r)
++    if (c.g < 0.5 * min(c.r, c.b)) return true;
++    if (c.g > 2.0 * max(c.r, c.b)) return true;
++    if (c.r > 2.2 * max(c.g, c.b) && c.g < 0.35 * c.r) return true;
 +    return false;
 +}
 +
@@ -1437,9 +1442,28 @@ index 0000000..c6270de
 +    }
 +}
 diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
-index 6023185..c89daf3 100644
+index 6023185..040b980 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
+@@ -41,12 +41,12 @@
+ //! An entry is translated by itself, so the layout before one entry is the
+ //! layout after the entry before it without the layer keeping any
+ //! ([`side`]):
+-//! - SHADER_RESOURCE becomes GENERIC_READ, and an access SHADER_RESOURCE
+-//!   in a read layout also has COPY_SOURCE, its sync COPY: a texture the
+-//!   title's shaders read is one the layer's copies read too (frame
+-//!   generation's copies of the upscaler's inputs, a cast view's copy),
+-//!   with no barrier of the layer's. A list cannot bracket such a read: it
+-//!   does not know the layout a texture has at its start.
++//! - SHADER_RESOURCE, GENERIC_READ and DIRECT_GENERIC_READ keep the
++//!   title's exact layout, access and sync (preserving GPU DCC/HTILE
++//!   compression on textures in `SHADER_RESOURCE`). The few layer copies
++//!   that read a title texture inside a title list (frame generation's
++//!   copies of upscaler inputs and non-castable alias copies) bracket only
++//!   those textures to `COPY_SOURCE` and back via [`bracket_in_list`].
+ //! - Layout 31, the back buffer handed to the display (state 22), becomes
+ //!   the common layout with any access: the layer reads the frame from it
+ //!   there (`crate::host` `present`).
 @@ -93,6 +93,8 @@ pub(crate) const SYNC_NONE: u32 = 0;
  pub(crate) const SYNC_ALL: u32 = 0x1;
  const SYNC_DEPTH_STENCIL: u32 = 0x20;
@@ -1449,7 +1473,133 @@ index 6023185..c89daf3 100644
  pub(crate) const SYNC_COPY: u32 = 0x200;
  pub(crate) const SYNC_EXECUTE_INDIRECT: u32 = 0x800;
  pub(crate) const SYNC_ALL_SHADING: u32 = 0x1000;
-@@ -909,6 +911,10 @@ pub(crate) enum Wait {
+@@ -114,7 +116,7 @@ const LAYOUT_RENDER_TARGET: u32 = 2;
+ pub(crate) const LAYOUT_UNORDERED_ACCESS: u32 = 3;
+ const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
+ const LAYOUT_DEPTH_STENCIL_READ: u32 = 5;
+-const LAYOUT_SHADER_RESOURCE: u32 = 6;
++pub(crate) const LAYOUT_SHADER_RESOURCE: u32 = 6;
+ pub(crate) const LAYOUT_COPY_SOURCE: u32 = 7;
+ pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
+ const LAYOUT_RESOLVE_SOURCE: u32 = 9;
+@@ -217,6 +219,25 @@ fn written_layout(layout: u32) -> bool {
+     matches!(layout, 2 | 3 | 4 | 8 | 10 | 20 | 23)
+ }
+ 
++/// Whether `layout` is a read-only (or common) host layout, used when checking
++/// if a texture's last submitted layout already reflects a read state.
++pub(crate) fn is_read_layout(layout: u32) -> bool {
++    matches!(
++        layout,
++        LAYOUT_COMMON
++            | LAYOUT_GENERIC_READ
++            | LAYOUT_DEPTH_STENCIL_READ
++            | LAYOUT_SHADER_RESOURCE
++            | LAYOUT_COPY_SOURCE
++            | LAYOUT_RESOLVE_SOURCE
++            | LAYOUT_SHADING_RATE_SOURCE
++            | 18
++            | LAYOUT_DIRECT_GENERIC_READ
++            | 21
++            | 22
++    )
++}
++
+ /// One side of a title texture entry on the host: the layout, access and
+ /// sync of the title's `(layout, access, sync)` (the module's notes say why
+ /// each). `depth_unordered`: the texture is a depth texture the title also
+@@ -234,14 +255,6 @@ fn side(layout: u32, access: u32, sync: u32, depth_unordered: bool) -> (u32, u32
+                 (LAYOUT_COMMON, ACCESS_COMMON, with_copy(sync))
+             }
+         }
+-        LAYOUT_SHADER_RESOURCE | LAYOUT_GENERIC_READ | LAYOUT_DIRECT_GENERIC_READ => {
+-            let layout = if layout == LAYOUT_SHADER_RESOURCE { LAYOUT_GENERIC_READ } else { layout };
+-            if access != ACCESS_NO_ACCESS && access & ACCESS_SHADER_RESOURCE != 0 {
+-                (layout, access | ACCESS_COPY_SOURCE, with_copy(sync))
+-            } else {
+-                (layout, access, sync)
+-            }
+-        }
+         _ => (layout, access, sync),
+     };
+     // The enhanced-barrier spec requires NONE to pair with NO_ACCESS and
+@@ -328,6 +341,35 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
+     (there, back)
+ }
+ 
++/// The texture barriers that bracket an in-list layer read/copy on `texture`
++/// inside a title command list `list` (e.g. `dlssfg::dispatched` copying
++/// upscaler inputs or `texture::alias` copying a non-castable source).
++/// Uses `list`'s own barriers first, then submitted read layouts, falling back
++/// to `fallback_layout` when an unsubmitted concurrent list transitioned it.
++pub(crate) fn bracket_in_list(
++    list: &HostList,
++    texture: &crate::resource::HostTexture,
++    fallback_layout: u32,
++    access: u32,
++) -> (Vec<Texture>, Vec<Texture>) {
++    if texture.rest().is_some() {
++        return (Vec::new(), Vec::new());
++    }
++    let mut there = Vec::new();
++    let mut back = Vec::new();
++    for (sub, layout) in list.layouts_for_read_copy(texture, fallback_layout) {
++        if holds(layout, access) {
++            continue;
++        }
++        let [to, from] = around(&texture.texture, sub, layout, access);
++        there.push(to);
++        back.push(from);
++    }
++    #[cfg(feature = "diagnostics")]
++    stats::add(stats::BRACKETS, there.len() as u64);
++    (there, back)
++}
++
+ /// The two barriers that take the subresources `sub` of `texture` from
+ /// `layout` to the layout of `access` ([`ACCESS_COPY_SOURCE`],
+ /// [`ACCESS_COPY_DEST`] or [`ACCESS_SHADER_RESOURCE`]) and back.
+@@ -339,8 +381,14 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
+         _ => (LAYOUT_COPY_SOURCE, SYNC_COPY),
+     };
+     let resource = texture.as_raw();
+-    // (UNDEFINED holds no access, and is left and entered with no sync.)
+-    let (sync, held) = if layout == LAYOUT_UNDEFINED { (SYNC_NONE, ACCESS_NO_ACCESS) } else { (SYNC_ALL, ACCESS_COMMON) };
++    // (UNDEFINED holds no access, and is left and entered with no sync.
++    // SHADER_RESOURCE / DIRECT_QUEUE_SHADER_RESOURCE only allow shader reads,
++    // so narrow both sync and access.)
++    let (sync, held) = match layout {
++        LAYOUT_UNDEFINED => (SYNC_NONE, ACCESS_NO_ACCESS),
++        LAYOUT_SHADER_RESOURCE | 21 => (SYNC_ALL_SHADING, ACCESS_SHADER_RESOURCE),
++        _ => (SYNC_ALL, ACCESS_COMMON),
++    };
+     [
+         Texture { sync: [sync, used], access: [held, access], layout: [layout, to], resource, sub, flags: 0 },
+         Texture { sync: [used, sync], access: [access, held], layout: [to, layout], resource, sub, flags: 0 },
+@@ -352,19 +400,15 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
+ /// subresource of title texture `texture` where a command of the title's
+ /// in the list just used it with legacy state `last`
+ /// (`crate::host::HostList::last_use`), by the layout that use needs: a
+-/// target's, an unordered access view's, a written depth plane's. None
+-/// where the layout holds the copy's read: any use that reads the texture
+-/// through a shader's view ([`side`]), and unordered access to a depth
+-/// texture, which is its twin's. (Not told apart: a depth view that
+-/// writes the stencil plane alone, which has the depth plane in a read
+-/// layout; a depth view that writes no plane and is not sampled, whose
+-/// layout, DEPTH_STENCIL_READ, does not hold the copy's read.)
++/// target's, an unordered access view's, a written depth plane's, or a
++/// shader resource.
+ #[cfg(feature = "diagnostics")]
+ pub(crate) fn read_first(texture: &ID3D12Resource, last: u32, depth: bool) -> Option<[Texture; 2]> {
+     let layout = match last {
+         0x4 => LAYOUT_RENDER_TARGET,
+         0x8 if !depth => LAYOUT_UNORDERED_ACCESS,
+         0x10 => LAYOUT_DEPTH_STENCIL_WRITE,
++        0x40 | 0x80 | 0xc0 => LAYOUT_SHADER_RESOURCE,
+         _ => return None,
+     };
+     Some(around(texture, [0, 0, 0, 0, 0, 0], layout, ACCESS_COPY_SOURCE))
+@@ -909,6 +953,10 @@ pub(crate) enum Wait {
      /// After the clamp's dispatch, before the executions read its scratch
      /// (`crate::indirect`).
      ClampAfter,
@@ -1460,7 +1610,7 @@ index 6023185..c89daf3 100644
      /// Before a copy on the card (`crate::list` `copy_owned`, the texture
      /// and buffer copies of memory the GPU owns).
      CopyBefore,
-@@ -941,6 +947,14 @@ impl Wait {
+@@ -941,6 +989,14 @@ impl Wait {
                  sync: [SYNC_COMPUTE_SHADING, SYNC_EXECUTE_INDIRECT],
                  access: [ACCESS_UNORDERED_ACCESS, ACCESS_INDIRECT_ARGUMENT],
              },
@@ -1475,7 +1625,7 @@ index 6023185..c89daf3 100644
              Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
              Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
              Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
-@@ -953,6 +967,8 @@ impl Wait {
+@@ -953,6 +1009,8 @@ impl Wait {
      fn name(self) -> &'static str {
          match self {
              Wait::ClampAfter => "after a clamp",
@@ -1484,7 +1634,7 @@ index 6023185..c89daf3 100644
              Wait::CopyBefore => "before a copy on the card",
              Wait::CopyBetween => "between the copies through a list buffer",
              Wait::CopyAfter => "after a copy on the card",
-@@ -963,7 +979,7 @@ impl Wait {
+@@ -963,7 +1021,7 @@ impl Wait {
      #[cfg(feature = "diagnostics")]
      fn site(self) -> usize {
          match self {
@@ -1493,6 +1643,175 @@ index 6023185..c89daf3 100644
              Wait::CopyBefore => stats::SITE_COPY_BEFORE,
              Wait::CopyBetween => stats::SITE_COPY_BETWEEN,
              Wait::CopyAfter => stats::SITE_COPY_AFTER,
+@@ -1194,8 +1252,9 @@ fn layout_holds(layout: u32) -> u32 {
+         3 => 0x8,
+         4 => 0x10 | 0x20,
+         5 => 0x20,
+-        // (GENERIC_READ on the host, [`side`].)
+-        6 => SHADER | 0x800,
++        // SHADER_RESOURCE keeps DCC/HTILE intact; layer copies bracket to
++        // COPY_SOURCE explicitly via `bracket` / `bracket_in_list`.
++        6 => SHADER,
+         7 => 0x800,
+         8 => 0x400,
+         9 => 0x2000,
+@@ -1640,7 +1699,7 @@ mod tests {
+ 
+         assert_eq!(
+             side(LAYOUT_SHADER_RESOURCE, ACCESS_NO_ACCESS, SYNC_NONE, false),
+-            (LAYOUT_GENERIC_READ, ACCESS_NO_ACCESS, SYNC_NONE),
++            (LAYOUT_SHADER_RESOURCE, ACCESS_NO_ACCESS, SYNC_NONE),
+         );
+         assert_eq!(
+             side(LAYOUT_UNDEFINED, ACCESS_NO_ACCESS, SYNC_NONE, false),
+@@ -1658,4 +1717,147 @@ mod tests {
+         );
+         assert_eq!(sync, SYNC_ALL);
+     }
++
++    #[test]
++    fn shader_resource_layout_preserves_dcc_and_holds_gates_copy_brackets() {
++        const SYNC_PIXEL_SHADING: u32 = 0x10;
++        // Preserves LAYOUT_SHADER_RESOURCE with exact ACCESS_SHADER_RESOURCE
++        // and original sync (no blanket GENERIC_READ / COPY_SOURCE / SYNC_COPY).
++        assert_eq!(
++            side(LAYOUT_SHADER_RESOURCE, ACCESS_SHADER_RESOURCE, SYNC_PIXEL_SHADING, false),
++            (LAYOUT_SHADER_RESOURCE, ACCESS_SHADER_RESOURCE, SYNC_PIXEL_SHADING),
++        );
++        assert_eq!(
++            side(LAYOUT_GENERIC_READ, ACCESS_SHADER_RESOURCE, SYNC_COMPUTE_SHADING, false),
++            (LAYOUT_GENERIC_READ, ACCESS_SHADER_RESOURCE, SYNC_COMPUTE_SHADING),
++        );
++        assert_eq!(
++            side(LAYOUT_DIRECT_GENERIC_READ, ACCESS_SHADER_RESOURCE, SYNC_COMPUTE_SHADING, false),
++            (LAYOUT_DIRECT_GENERIC_READ, ACCESS_SHADER_RESOURCE, SYNC_COMPUTE_SHADING),
++        );
++        // Depth-unordered twin path still maps UNORDERED_ACCESS -> COMMON + COPY.
++        assert_eq!(
++            side(LAYOUT_UNORDERED_ACCESS, ACCESS_UNORDERED_ACCESS, SYNC_COMPUTE_SHADING, true),
++            (LAYOUT_COMMON, ACCESS_COMMON, SYNC_COMPUTE_SHADING | SYNC_COPY),
++        );
++        // `holds()` requires bracketing SHADER_RESOURCE -> COPY_SOURCE, and skips
++        // bracketing when already in GENERIC_READ / DIRECT_GENERIC_READ / COMMON / COPY_SOURCE.
++        assert!(!holds(LAYOUT_SHADER_RESOURCE, ACCESS_COPY_SOURCE));
++        assert!(holds(LAYOUT_SHADER_RESOURCE, ACCESS_SHADER_RESOURCE));
++        assert!(holds(LAYOUT_GENERIC_READ, ACCESS_COPY_SOURCE));
++        assert!(holds(LAYOUT_DIRECT_GENERIC_READ, ACCESS_COPY_SOURCE));
++        assert!(holds(LAYOUT_COMMON, ACCESS_COPY_SOURCE));
++        assert!(holds(LAYOUT_COPY_SOURCE, ACCESS_COPY_SOURCE));
++
++        // `is_read_layout()` accepts read/common layouts and rejects write layouts.
++        for l in [
++            LAYOUT_COMMON,
++            LAYOUT_GENERIC_READ,
++            LAYOUT_DEPTH_STENCIL_READ,
++            LAYOUT_SHADER_RESOURCE,
++            LAYOUT_COPY_SOURCE,
++            LAYOUT_DIRECT_GENERIC_READ,
++            21,
++            22,
++        ] {
++            assert!(is_read_layout(l), "expected layout {l} to be a read layout");
++        }
++        for l in [
++            LAYOUT_UNDEFINED,
++            LAYOUT_RENDER_TARGET,
++            LAYOUT_UNORDERED_ACCESS,
++            LAYOUT_DEPTH_STENCIL_WRITE,
++            LAYOUT_COPY_DEST,
++            LAYOUT_RESOLVE_DEST,
++            20,
++            23,
++        ] {
++            assert!(!is_read_layout(l), "expected layout {l} not to be a read layout");
++        }
++    }
++
++    #[test]
++    fn warp_accepts_shader_resource_copy_bracket_round_trip() {
++        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
++        use windows::Win32::Graphics::Direct3D12::*;
++        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
++        use windows::Win32::Graphics::Dxgi::{
++            CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4,
++        };
++
++        // SAFETY: plain WARP D3D12 device/list setup for barrier validation.
++        let setup = unsafe {
++            (|| -> windows::core::Result<(
++                ID3D12Device10,
++                ID3D12CommandAllocator,
++                ID3D12GraphicsCommandList7,
++            )> {
++                let adapter: IDXGIAdapter =
++                    CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))?
++                        .EnumWarpAdapter()?;
++                let mut device: Option<ID3D12Device> = None;
++                D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
++                let device = device.expect("device").cast::<ID3D12Device10>()?;
++                let alloc: ID3D12CommandAllocator =
++                    device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
++                let list: ID3D12GraphicsCommandList7 =
++                    device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None)?;
++                Ok((device, alloc, list))
++            })()
++        };
++        let (device, _alloc, list7) = match setup {
++            Ok(s) => s,
++            Err(e) => {
++                eprintln!("WARP ID3D12Device10/List7 unavailable ({e}): skipped");
++                return;
++            }
++        };
++
++        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
++        let tex_desc = D3D12_RESOURCE_DESC1 {
++            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++            Width: 64,
++            Height: 64,
++            DepthOrArraySize: 1,
++            MipLevels: 1,
++            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
++            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++            Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
++            Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
++            ..Default::default()
++        };
++        let mut tex: Option<ID3D12Resource> = None;
++        // SAFETY: valid D3D12 enhanced-barrier texture creation on live WARP device.
++        unsafe {
++            device
++                .CreateCommittedResource3(
++                    &heap,
++                    D3D12_HEAP_FLAG_NONE,
++                    &tex_desc,
++                    D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
++                    None,
++                    None,
++                    None,
++                    &mut tex,
++                )
++                .expect("create enhanced-barrier shader-resource texture");
++        }
++        let tex = tex.expect("texture");
++
++        // Bracket SHADER_RESOURCE -> COPY_SOURCE -> SHADER_RESOURCE.
++        let [to, back] = around(&tex, WHOLE, LAYOUT_SHADER_RESOURCE, ACCESS_COPY_SOURCE);
++        assert_eq!(to.layout, [LAYOUT_SHADER_RESOURCE, LAYOUT_COPY_SOURCE]);
++        assert_eq!(to.access, [ACCESS_SHADER_RESOURCE, ACCESS_COPY_SOURCE]);
++        assert_eq!(to.sync, [SYNC_ALL_SHADING, SYNC_COPY]);
++        assert_eq!(back.layout, [LAYOUT_COPY_SOURCE, LAYOUT_SHADER_RESOURCE]);
++        assert_eq!(back.access, [ACCESS_COPY_SOURCE, ACCESS_SHADER_RESOURCE]);
++        assert_eq!(back.sync, [SYNC_COPY, SYNC_ALL_SHADING]);
++        record(&list7, &[], &[to]);
++        record(&list7, &[], &[back]);
++
++        // SAFETY: open command list with valid enhanced texture barriers.
++        unsafe {
++            list7.Close().expect("D3D12 list with shader-resource copy bracket closes cleanly");
++        }
++    }
+ }
 diff --git a/crates/larp-gpu/src/cardzones.rs b/crates/larp-gpu/src/cardzones.rs
 index 4e9a197..b24d7d8 100644
 --- a/crates/larp-gpu/src/cardzones.rs
@@ -1541,6 +1860,114 @@ index 848e6fa..6636901 100644
  pub(crate) struct RtvRecord {
      tag: u32,
      described: u32,
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index b9c4389..6d2d61e 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -1780,6 +1780,14 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+                 &crate::dlssfg::Dispatched {
+                     depth: title_depth,
+                     vectors: title_vectors,
++                    depth_state: read(
++                        desc,
++                        0x48 + std::mem::offset_of!(crate::ffx::Resource, state),
++                    ),
++                    vectors_state: read(
++                        desc,
++                        0x78 + std::mem::offset_of!(crate::ffx::Resource, state),
++                    ),
+                     render,
+                     upscale,
+                     vectors_scale: scale,
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index e67896c..596fce0 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -780,6 +780,9 @@ pub(crate) struct Dispatched {
+     /// The title's depth and motion vector textures.
+     pub depth: This,
+     pub vectors: This,
++    /// The `FfxApiResourceState` reported by the title for `depth` and `vectors`.
++    pub depth_state: u32,
++    pub vectors_state: u32,
+     pub render: [u32; 2],
+     pub upscale: [u32; 2],
+     pub vectors_scale: [f32; 2],
+@@ -927,19 +930,59 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+         return;
+     }
+     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
+-    let (Some(depth), Some(vectors)) = (crate::resource::host_resource(d.depth), crate::resource::host_resource(d.vectors)) else {
++    let (Some((depth_copy, _)), Some((vectors_copy, _))) =
++        (crate::resource::host_side(d.depth), crate::resource::host_side(d.vectors))
++    else {
+         return;
+     };
++    let (depth, vectors) = (&depth_copy.texture, &vectors_copy.texture);
+     let Some(copies) = input_copies(depth, vectors) else { return };
+     const COPY_SOURCE: u32 = 0x800;
+-    crate::list::uses(list, d.depth, COPY_SOURCE);
+-    crate::list::uses(list, d.vectors, COPY_SOURCE);
++    const NON_PIXEL_SHADER_RESOURCE: u32 = 0x40;
++    // Title textures (`rest().is_none()`) are bracketed into `LAYOUT_COPY_SOURCE`
++    // below; report the shader-read state the title left them in so diagnostics
++    // layout checks do not treat `LAYOUT_SHADER_RESOURCE` as a mismatch.
++    list.uses(
++        d.depth,
++        &depth_copy,
++        if depth_copy.rest().is_some() { COPY_SOURCE } else { NON_PIXEL_SHADER_RESOURCE },
++    );
++    list.uses(
++        d.vectors,
++        &vectors_copy,
++        if vectors_copy.rest().is_some() { COPY_SOURCE } else { NON_PIXEL_SHADER_RESOURCE },
++    );
+     crate::cardzones::own(list, CARD_INPUTS);
+-    // SAFETY: an open host list; the title's two textures in the layouts
+-    // it hands them to its upscaler in, which shaders read and so a copy
+-    // may (`crate::barriers`); our two, which every list leaves in their
+-    // state of rest.
++    // Bracket only `depth` and `vectors` to `LAYOUT_COPY_SOURCE` and back
++    // around these two copies when their current layout does not hold
++    // `COPY_SOURCE` (only executed when FG is actively on).
++    let fallback_for = |title_res: This, ffx_state: u32| -> u32 {
++        let legacy = crate::fsr::legacy_state(ffx_state);
++        let title_layout = if ffx_state == 0 {
++            crate::barriers::LAYOUT_SHADER_RESOURCE
++        } else {
++            crate::barriers::state_layout(legacy)
++        };
++        crate::barriers::made_in(title_layout, crate::resource::depth_and_unordered(title_res))
++    };
++    let (mut to_copy, mut back_from_copy) = crate::barriers::bracket_in_list(
++        list,
++        &depth_copy,
++        fallback_for(d.depth, d.depth_state),
++        crate::barriers::ACCESS_COPY_SOURCE,
++    );
++    let (v_to, v_back) = crate::barriers::bracket_in_list(
++        list,
++        &vectors_copy,
++        fallback_for(d.vectors, d.vectors_state),
++        crate::barriers::ACCESS_COPY_SOURCE,
++    );
++    to_copy.extend(v_to);
++    back_from_copy.extend(v_back);
++    // SAFETY: an open host list; the title's two textures are bracketed into a
++    // copy-source layout when needed; our two copies rest in `INPUT_REST`.
+     unsafe {
++        crate::barriers::record_textures(&list.list, &to_copy);
+         list.list.ResourceBarrier(&[
+             transition(&copies.depth, INPUT_REST, D3D12_RESOURCE_STATE_COPY_DEST),
+             transition(&copies.vectors, INPUT_REST, D3D12_RESOURCE_STATE_COPY_DEST),
+@@ -950,6 +993,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+             transition(&copies.depth, D3D12_RESOURCE_STATE_COPY_DEST, INPUT_REST),
+             transition(&copies.vectors, D3D12_RESOURCE_STATE_COPY_DEST, INPUT_REST),
+         ]);
++        crate::barriers::record_textures(&list.list, &back_from_copy);
+     }
+     list.hold(Box::new(copies.clone()));
+     COPIED.fetch_add(1, Relaxed);
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
 index 81ec394..39031cc 100644
 --- a/crates/larp-gpu/src/draw.rs
@@ -2945,8 +3372,30 @@ index 55a58a2..0397db9 100644
  #[cfg(test)]
  mod effects_tests {
      use super::{EFFECTS, effects_beside};
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index 8aeafd0..e03cdb4 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -374,7 +374,7 @@ pub(crate) fn query(ctx: &Context, desc: *mut u8) -> Option<u32> {
+ 
+ /// `FfxApiResourceState` bits as the legacy D3D12 states the runtime's
+ /// barriers give them (`ffxGetDX12StateFromResourceState`).
+-fn legacy_state(state: u32) -> u32 {
++pub(crate) fn legacy_state(state: u32) -> u32 {
+     const MAP: [(u32, u32); 9] = [
+         (ffx::STATE_UNORDERED_ACCESS, 0x8),
+         (ffx::STATE_COMPUTE_READ, 0x40),
+@@ -508,6 +508,8 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
+             &crate::dlssfg::Dispatched {
+                 depth: named[1],
+                 vectors: named[2],
++                depth_state: title.resources[1].state,
++                vectors_state: title.resources[2].state,
+                 render: title.render,
+                 upscale: title.upscale,
+                 vectors_scale: title.vectors_scale,
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index c04e83d..7479889 100644
+index c04e83d..e13def0 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -2767,6 +2767,11 @@ fn require_shader_caps(device: &ID3D12Device) {
@@ -2982,7 +3431,58 @@ index c04e83d..7479889 100644
      /// The layouts the list's title barriers leave their textures in, in
      /// recorded order: host copy, subresource range, host layout. Applied
      /// to the textures when the list is submitted
-@@ -15344,7 +15355,13 @@ impl Meter {
+@@ -10692,6 +10703,12 @@ impl Host {
+         send();
+     }
+ 
++    /// Orders the graphics queue behind already-sent copy-queue uploads before
++    /// `UpdateTileMappings` (prevents cross-queue tile-unmap races / `0x887A0005`).
++    pub(crate) fn tiles_behind_copies(&self) {
++        self.behind_copies(crate::queues::GRAPHICS);
++    }
++
+     /// A send mapped chunks of the pieces' buffers on the graphics queue
+     /// (`crate::sparse::send`, under the submission lock): a fence of
+     /// their own is signalled behind them there, for the copy queue
+@@ -12386,6 +12403,37 @@ impl HostList {
+         Some(layout)
+     }
+ 
++    /// The per-subresource host layouts of `copy` at this point inside a title
++    /// command list, for bracketing a layer copy-read (e.g. `dlssfg::dispatched`
++    /// or `texture::alias`) while keeping `LAYOUT_SHADER_RESOURCE` intact:
++    /// 1. If this list already recorded barrier entries on `copy`, replay them
++    ///    over `copy.layouts()` so the exact in-list subresource layout(s) are
++    ///    returned.
++    /// 2. Otherwise, if every submitted layout in `copy.layouts()` is already a
++    ///    read layout (`is_read_layout`), use `copy.layouts()` directly (keeping
++    ///    `LAYOUT_DIRECT_GENERIC_READ` / `LAYOUT_GENERIC_READ` / `LAYOUT_COMMON`
++    ///    exact without unnecessary layout transitions).
++    /// 3. Otherwise (an unsubmitted concurrent list transitioned `copy` from a
++    ///    write layout to read), fall back to `WHOLE` in `fallback_layout`.
++    pub(crate) fn layouts_for_read_copy(
++        &self,
++        copy: &crate::resource::HostTexture,
++        fallback_layout: u32,
++    ) -> Vec<([u32; 6], u32)> {
++        let in_list: Vec<([u32; 6], u32)> = {
++            let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
++            entries
++                .iter()
++                .filter(|(held, _, _)| std::ptr::eq(std::sync::Arc::as_ptr(held), copy))
++                .map(|(_, sub, stated)| (*sub, *stated))
++                .collect()
++        };
++        let needs_submitted = in_list.is_empty()
++            || !(in_list[0].0[1] == 0 && in_list[0].0[0] == u32::MAX);
++        let submitted = if needs_submitted { copy.layouts() } else { Vec::new() };
++        resolve_layouts_for_read_copy(copy.shape(), &submitted, &in_list, fallback_layout)
++    }
++
+     /// A texture of the layer's own (`crate::resource::HostTexture::rest`)
+     /// is about to be used in this list in a way that needs legacy state
+     /// `wanted`: moved there from the state the list has it in, its resting
+@@ -15344,7 +15392,13 @@ impl Meter {
              self.caption = Some(buffer);
          }
          let Some(caption) = &self.caption else { return };
@@ -2997,6 +3497,188 @@ index c04e83d..7479889 100644
          let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
          text.push(0);
          // Setting the text waits for the window's thread (a title thread,
+@@ -19985,3 +20039,181 @@ mod mips_retire_batch_tests {
+         assert_eq!(empty_bytes, 0);
+     }
+ }
++
++/// Pure subresource-layout resolver backing [`HostList::layouts_for_read_copy`].
++///
++/// Replays `in_list` barrier transitions over `submitted` read layouts, seeding
++/// any non-read (stale write) submitted layout with `fallback_layout` so an
++/// unsubmitted concurrent list's write->read transition never causes a bogus
++/// write-layout transition bracket.
++fn resolve_layouts_for_read_copy(
++    shape: [u32; 3],
++    submitted: &[([u32; 6], u32)],
++    in_list: &[([u32; 6], u32)],
++    fallback_layout: u32,
++) -> Vec<([u32; 6], u32)> {
++    if in_list.is_empty() {
++        if !submitted.is_empty()
++            && submitted.iter().all(|&(_, l)| crate::barriers::is_read_layout(l))
++        {
++            return submitted.to_vec();
++        }
++        return vec![(crate::barriers::WHOLE, fallback_layout)];
++    }
++    let [mips, slices, planes] = shape;
++    let total = (mips * slices * planes) as usize;
++    let mut all: Option<u32> = None;
++    let mut each: Vec<u32> = Vec::new();
++    // Seed from submitted layouts only if the first in-list entry isn't WHOLE.
++    let starts_whole = in_list[0].0[1] == 0 && in_list[0].0[0] == u32::MAX;
++    if !starts_whole {
++        if submitted.len() == 1 && submitted[0].0 == crate::barriers::WHOLE {
++            let seed = if crate::barriers::is_read_layout(submitted[0].1) {
++                submitted[0].1
++            } else {
++                fallback_layout
++            };
++            all = Some(seed);
++        } else {
++            each = vec![fallback_layout; total];
++            for &(sub, l) in submitted {
++                if sub[1] == 0
++                    && (sub[0] as usize) < each.len()
++                    && crate::barriers::is_read_layout(l)
++                {
++                    each[sub[0] as usize] = l;
++                }
++            }
++        }
++    }
++    for &(sub, layout) in in_list {
++        if sub[1] == 0 && sub[0] == u32::MAX {
++            all = Some(layout);
++            each.clear();
++            continue;
++        }
++        if each.is_empty() {
++            let base = all.unwrap_or(fallback_layout);
++            if base == layout {
++                continue;
++            }
++            each = vec![base; total];
++            all = None;
++        }
++        if sub[1] == 0 {
++            if let Some(slot) = each.get_mut(sub[0] as usize) {
++                *slot = layout;
++            }
++        } else {
++            for plane in sub[4]..(sub[4] + sub[5]).min(planes) {
++                for slice in sub[2]..(sub[2] + sub[3]).min(slices) {
++                    for mip in sub[0]..(sub[0] + sub[1]).min(mips) {
++                        let idx = (mip + slice * mips + plane * mips * slices) as usize;
++                        if let Some(slot) = each.get_mut(idx) {
++                            *slot = layout;
++                        }
++                    }
++                }
++            }
++        }
++    }
++    if !each.is_empty() {
++        each.into_iter().enumerate().map(|(i, l)| ([i as u32, 0, 0, 0, 0, 0], l)).collect()
++    } else {
++        vec![(crate::barriers::WHOLE, all.unwrap_or(fallback_layout))]
++    }
++}
++
++#[cfg(test)]
++mod layouts_for_read_copy_tests {
++    use super::resolve_layouts_for_read_copy;
++    use crate::barriers::{LAYOUT_COMMON, LAYOUT_COPY_SOURCE, LAYOUT_SHADER_RESOURCE, WHOLE};
++
++    const LAYOUT_GENERIC_READ: u32 = 1;
++    const LAYOUT_RENDER_TARGET: u32 = 2;
++    const LAYOUT_DIRECT_GENERIC_READ: u32 = 19;
++
++    #[test]
++    fn empty_in_list_uses_submitted_only_when_all_layouts_are_read() {
++        // Submitted read layouts are preserved verbatim (no unnecessary transitions).
++        let submitted = vec![(WHOLE, LAYOUT_DIRECT_GENERIC_READ)];
++        assert_eq!(
++            resolve_layouts_for_read_copy([1, 1, 1], &submitted, &[], LAYOUT_SHADER_RESOURCE),
++            vec![(WHOLE, LAYOUT_DIRECT_GENERIC_READ)],
++        );
++
++        let per_sub = vec![
++            ([0, 0, 0, 0, 0, 0], LAYOUT_GENERIC_READ),
++            ([1, 0, 0, 0, 0, 0], LAYOUT_SHADER_RESOURCE),
++        ];
++        assert_eq!(
++            resolve_layouts_for_read_copy([2, 1, 1], &per_sub, &[], LAYOUT_COMMON),
++            per_sub,
++        );
++
++        // Stale write layout in submitted (concurrent unsubmitted list transitioned to read)
++        // falls back cleanly to fallback_layout instead of emitting a write-layout bracket.
++        let stale_write = vec![(WHOLE, LAYOUT_RENDER_TARGET)];
++        assert_eq!(
++            resolve_layouts_for_read_copy([1, 1, 1], &stale_write, &[], LAYOUT_SHADER_RESOURCE),
++            vec![(WHOLE, LAYOUT_SHADER_RESOURCE)],
++        );
++        let mixed_write = vec![
++            ([0, 0, 0, 0, 0, 0], LAYOUT_RENDER_TARGET),
++            ([1, 0, 0, 0, 0, 0], LAYOUT_GENERIC_READ),
++        ];
++        assert_eq!(
++            resolve_layouts_for_read_copy([2, 1, 1], &mixed_write, &[], LAYOUT_SHADER_RESOURCE),
++            vec![(WHOLE, LAYOUT_SHADER_RESOURCE)],
++        );
++    }
++
++    #[test]
++    fn in_list_replay_guards_stale_writes_and_tracks_subresource_ranges() {
++        // WHOLE in-list transition wins regardless of submitted write layout.
++        assert_eq!(
++            resolve_layouts_for_read_copy(
++                [2, 1, 1],
++                &[(WHOLE, LAYOUT_RENDER_TARGET)],
++                &[(WHOLE, LAYOUT_SHADER_RESOURCE)],
++                LAYOUT_COMMON,
++            ),
++            vec![(WHOLE, LAYOUT_SHADER_RESOURCE)],
++        );
++
++        // Partial subresource in-list entry seeds non-read submitted subresources with
++        // fallback_layout while preserving read submitted subresources.
++        let submitted = vec![
++            ([0, 0, 0, 0, 0, 0], LAYOUT_RENDER_TARGET),
++            ([1, 0, 0, 0, 0, 0], LAYOUT_GENERIC_READ),
++            ([2, 0, 0, 0, 0, 0], LAYOUT_RENDER_TARGET),
++        ];
++        let in_list = vec![([0, 0, 0, 0, 0, 0], LAYOUT_COPY_SOURCE)];
++        assert_eq!(
++            resolve_layouts_for_read_copy([3, 1, 1], &submitted, &in_list, LAYOUT_SHADER_RESOURCE),
++            vec![
++                ([0, 0, 0, 0, 0, 0], LAYOUT_COPY_SOURCE),
++                ([1, 0, 0, 0, 0, 0], LAYOUT_GENERIC_READ),
++                ([2, 0, 0, 0, 0, 0], LAYOUT_SHADER_RESOURCE),
++            ],
++        );
++
++        // Range entry [mip=1, mips=1, slice=0, slices=2, plane=0, planes=1]
++        // on a 2-mip x 2-slice texture updates subresources 1 and 3.
++        let range = [1, 1, 0, 2, 0, 1];
++        assert_eq!(
++            resolve_layouts_for_read_copy(
++                [2, 2, 1],
++                &[(WHOLE, LAYOUT_RENDER_TARGET)],
++                &[(range, LAYOUT_GENERIC_READ)],
++                LAYOUT_SHADER_RESOURCE,
++            ),
++            vec![
++                ([0, 0, 0, 0, 0, 0], LAYOUT_SHADER_RESOURCE),
++                ([1, 0, 0, 0, 0, 0], LAYOUT_GENERIC_READ),
++                ([2, 0, 0, 0, 0, 0], LAYOUT_SHADER_RESOURCE),
++                ([3, 0, 0, 0, 0, 0], LAYOUT_GENERIC_READ),
++            ],
++        );
++    }
++}
 diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
 index c73d9e3..4f6eddf 100644
 --- a/crates/larp-gpu/src/indirect.rs
@@ -3225,7 +3907,7 @@ index 7edcbd4..1b478da 100644
  mod askwhy;
  mod texheap;
 diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
-index 58a0009..b453d4d 100644
+index 58a0009..6c3134b 100644
 --- a/crates/larp-gpu/src/list.rs
 +++ b/crates/larp-gpu/src/list.rs
 @@ -191,7 +191,28 @@ fn with_state_raw(
@@ -3291,15 +3973,26 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: copy buffer region");
      if let Some(list) = host_list(this)
          && let Some(to) = buffer_range(dst, dst_offset, len)
-@@ -1297,6 +1324,7 @@ fn unlike(dst: This, src: This) -> bool {
+@@ -1297,7 +1324,9 @@ fn unlike(dst: This, src: This) -> bool {
  }
  
  extern "system" fn copy_resource(this: This, dst: This, src: This) {
 +    mesh_flush(this);
      let _zone = larp_tracy::zone_fine!("list: copy resource");
++    use windows::core::Interface;
      let Some(list) = host_list(this) else {
          return;
-@@ -1356,6 +1384,7 @@ extern "system" fn copy_texture_region(
+     };
+@@ -1305,7 +1334,7 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
+         crate::resource::host_resource(dst),
+         crate::resource::host_resource(src),
+     ) {
+-        if unlike(dst, src) {
++        if to.as_raw() == from.as_raw() || unlike(dst, src) {
+             return;
+         }
+         // A source the title fills holds what its statements put there
+@@ -1356,6 +1385,7 @@ extern "system" fn copy_texture_region(
      src: *const CopyLocation,
      source_box: *const [u32; 6],
  ) {
@@ -3307,7 +4000,7 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: copy texture region");
      use windows::Win32::Graphics::Direct3D12::{D3D12_BOX, D3D12_TEXTURE_COPY_LOCATION};
      use windows::core::Interface;
-@@ -1705,6 +1734,7 @@ extern "system" fn resolve(
+@@ -1705,6 +1735,7 @@ extern "system" fn resolve(
      src_sub: u32,
      format: u32,
  ) {
@@ -3315,7 +4008,7 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: resolve");
      if let Some(list) = host_list(this)
          && let (Some(to), Some(from)) = (
-@@ -1774,6 +1804,7 @@ extern "system" fn clear_rtv(
+@@ -1774,6 +1805,7 @@ extern "system" fn clear_rtv(
      count: u32,
      rects: *const Rect,
  ) {
@@ -3323,15 +4016,20 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: clear");
      let (Some(list), Some(record)) = (host_list(this), crate::descriptor::rtv_record(handle))
      else {
-@@ -1824,6 +1855,7 @@ extern "system" fn clear_dsv(
+@@ -1824,8 +1856,12 @@ extern "system" fn clear_dsv(
      count: u32,
      rects: *const Rect,
  ) {
 +    mesh_flush(this);
      let _zone = larp_tracy::zone_fine!("list: clear");
      use windows::Win32::Graphics::Direct3D12::D3D12_CLEAR_FLAGS;
++    if (flags & 3) == 0 {
++        return;
++    }
      let (Some(list), Some(record)) = (host_list(this), crate::descriptor::dsv_record(handle))
-@@ -1869,6 +1901,7 @@ extern "system" fn clear_dsv(
+     else {
+         return;
+@@ -1869,6 +1905,7 @@ extern "system" fn clear_dsv(
  /// `CopyMemoryToMemoryX(destination, source, size, flags)`: GPU addresses
  /// are title memory, copied at submission like buffer copies (if mapped).
  extern "system" fn copy_memory(this: This, dst: u64, src: u64, len: u64, _flags: u32) {
@@ -3339,7 +4037,7 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: copy memory");
      if let Some(list) = host_list(this)
          && dst != 0
-@@ -1948,6 +1981,7 @@ extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
+@@ -1948,6 +1985,7 @@ extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
  /// `BeginQuery(heap, type, index)`: an occlusion query runs on the host
  /// (`crate::query`).
  extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
@@ -3347,7 +4045,7 @@ index 58a0009..b453d4d 100644
      if let Some(host) = host_list(this) {
          crate::query::begin(host, heap, kind, index);
      }
-@@ -1955,6 +1989,7 @@ extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
+@@ -1955,6 +1993,7 @@ extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
  
  /// `EndQuery(heap, type, index)`, likewise.
  extern "system" fn end_query(this: This, heap: This, kind: u32, index: u32) {
@@ -3355,7 +4053,7 @@ index 58a0009..b453d4d 100644
      if let Some(host) = host_list(this) {
          crate::query::end(host, heap, kind, index);
      }
-@@ -1981,6 +2016,7 @@ extern "system" fn resolve_queries(
+@@ -1981,6 +2020,7 @@ extern "system" fn resolve_queries(
      buffer: This,
      offset: u64,
  ) {
@@ -3363,7 +4061,7 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: resolve queries");
      use crate::query::{BINARY_OCCLUSION as BINARY, OCCLUSION, PIPELINE_STATISTICS, TIMESTAMP};
      let Some((data, size)) = crate::resource::buffer_bytes(buffer) else {
-@@ -2035,7 +2071,7 @@ static ALLOCATOR_FUNCTIONS: Table<24> = {
+@@ -2035,7 +2075,7 @@ static ALLOCATOR_FUNCTIONS: Table<24> = {
  extern "system" fn set_pipeline(this: This, pipeline: This) {
      let _zone = larp_tracy::zone_fine!("list: set pipeline");
      crate::pipeline::bound(pipeline);
@@ -3372,7 +4070,7 @@ index 58a0009..b453d4d 100644
  }
  
  /// Pipeline syncs `(flags, control, address, size)`: the cache
-@@ -2056,6 +2092,7 @@ extern "system" fn sync_cache(this: This, flags: u32, control: u32, _address: u6
+@@ -2056,6 +2096,7 @@ extern "system" fn sync_cache(this: This, flags: u32, control: u32, _address: u6
  /// The wait for earlier work of the pipeline syncs ([`sync_cache`]): a
  /// global barrier ALL / COMMON to ALL / COMMON (`crate::barriers::sync_wait`).
  extern "system" fn sync_wait(this: This, flags: u32, control: u32, _address: u64, _size: u64) {
@@ -3380,7 +4078,7 @@ index 58a0009..b453d4d 100644
      if !this.is_null() {
          // SAFETY: the title passes one of our lists.
          unsafe { &*this.cast::<List>() }.syncs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-@@ -2102,7 +2139,7 @@ extern "system" fn allocate_upload(this: This, size: u32, alignment: u32) -> *mu
+@@ -2102,7 +2143,7 @@ extern "system" fn allocate_upload(this: This, size: u32, alignment: u32) -> *mu
      let uploads = unsafe { &(*this.cast::<List>()).uploads };
      // Moving the vector keeps its heap block where it is.
      uploads.lock().unwrap_or_else(|e| e.into_inner()).push(block);
@@ -3389,7 +4087,7 @@ index 58a0009..b453d4d 100644
      at
  }
  
-@@ -2114,7 +2151,7 @@ extern "system" fn ignored_state(_: This) {}
+@@ -2114,7 +2155,7 @@ extern "system" fn ignored_state(_: This) {}
  /// The title's draw state (decision 0007, step 3), kept for its draws or
  /// set on the host list at once. Without a host GPU these do nothing.
  mod state {
@@ -3398,7 +4096,7 @@ index 58a0009..b453d4d 100644
      use crate::draw::{IndexView, VertexView};
      use windows::Win32::Foundation::RECT;
      use windows::Win32::Graphics::Direct3D12::D3D12_VIEWPORT;
-@@ -2129,7 +2166,7 @@ mod state {
+@@ -2129,7 +2170,7 @@ mod state {
      }
  
      pub(super) extern "system" fn topology(this: This, topology: u32) {
@@ -3407,7 +4105,7 @@ index 58a0009..b453d4d 100644
      }
      pub(super) extern "system" fn viewports(
          this: This,
-@@ -2138,39 +2175,39 @@ mod state {
+@@ -2138,39 +2179,39 @@ mod state {
      ) {
          // (Through the draw state, which keeps them for the host list
          // that continues this one after a cut: `State::replay`.)
@@ -3457,7 +4155,7 @@ index 58a0009..b453d4d 100644
      }
      pub(super) extern "system" fn graphics_constant(
          this: This,
-@@ -2178,7 +2215,7 @@ mod state {
+@@ -2178,7 +2219,7 @@ mod state {
          value: u32,
          offset: u32,
      ) {
@@ -3466,7 +4164,7 @@ index 58a0009..b453d4d 100644
      }
      pub(super) extern "system" fn compute_constants(
          this: This,
-@@ -2188,7 +2225,7 @@ mod state {
+@@ -2188,7 +2229,7 @@ mod state {
          offset: u32,
      ) {
          let _zone = larp_tracy::zone_fine!("list: constants");
@@ -3475,7 +4173,7 @@ index 58a0009..b453d4d 100644
              s.set_constants(true, slot, items(values, count), offset)
          });
      }
-@@ -2200,7 +2237,7 @@ mod state {
+@@ -2200,7 +2241,7 @@ mod state {
          offset: u32,
      ) {
          let _zone = larp_tracy::zone_fine!("list: constants");
@@ -3484,7 +4182,7 @@ index 58a0009..b453d4d 100644
              s.set_constants(false, slot, items(values, count), offset)
          });
      }
-@@ -2209,13 +2246,13 @@ mod state {
+@@ -2209,13 +2250,13 @@ mod state {
          let _zone = larp_tracy::zone_fine!("list: root view");
          #[cfg(feature = "diagnostics")]
          crate::writers::view(true, slot, address, false);
@@ -3500,7 +4198,7 @@ index 58a0009..b453d4d 100644
      }
      /// The size the engine's setter stored for a root view bound now on
      /// this thread (`crate::rootsize::bound`; 0: none, and always 0 on a
-@@ -2238,27 +2275,27 @@ mod state {
+@@ -2238,27 +2279,27 @@ mod state {
      pub(super) extern "system" fn compute_srv(this: This, slot: u32, address: u64) {
          let _zone = larp_tracy::zone_fine!("list: root view");
          let size = root_size(true, false, slot, address);
@@ -3533,7 +4231,7 @@ index 58a0009..b453d4d 100644
      }
      pub(super) extern "system" fn vertex_buffers(
          this: This,
-@@ -2267,7 +2304,7 @@ mod state {
+@@ -2267,7 +2308,7 @@ mod state {
          views: *const VertexView,
      ) {
          let _zone = larp_tracy::zone_fine!("list: vertex buffers");
@@ -3542,7 +4240,7 @@ index 58a0009..b453d4d 100644
              if views.is_null() {
                  s.clear_vertex_buffers(start, count);
              } else {
-@@ -2319,7 +2356,7 @@ mod state {
+@@ -2319,7 +2360,7 @@ mod state {
          };
          // SAFETY: the title passes a handle or null.
          let depth = unsafe { depth.as_ref() }.copied().unwrap_or(0);
@@ -3551,7 +4249,7 @@ index 58a0009..b453d4d 100644
      }
      pub(super) extern "system" fn draw(
          this: This,
-@@ -2353,7 +2390,7 @@ mod state {
+@@ -2353,7 +2394,7 @@ mod state {
              static ONCE: std::sync::Once = std::sync::Once::new();
              ONCE.call_once(|| tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)"));
          }
@@ -3560,7 +4258,7 @@ index 58a0009..b453d4d 100644
      }
      /// `DispatchMeshX(x, flags, indirect arguments, payload)`.
      /// shortcut: dispatches whose group count is in GPU memory (indirect)
-@@ -2372,7 +2409,7 @@ mod state {
+@@ -2372,7 +2413,7 @@ mod state {
              ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
              return;
          }
@@ -3569,7 +4267,7 @@ index 58a0009..b453d4d 100644
      }
      pub(super) extern "system" fn draw_indexed(
          this: This,
-@@ -2429,7 +2466,7 @@ extern "system" fn execute_indirect(
+@@ -2429,7 +2470,7 @@ extern "system" fn execute_indirect(
          const DISPATCH: u32 = 2;
          const DISPATCH_SINGLE: u32 = 105;
          let kind = if *kind == DISPATCH_SINGLE { DISPATCH } else { *kind };
@@ -3578,7 +4276,7 @@ index 58a0009..b453d4d 100644
              ran = s.execute_indirect(list, (kind, stride, max), address, counter);
              if kind != DISPATCH {
                  s.queried(list, ran);
-@@ -2604,6 +2641,7 @@ extern "system" fn wait_value(
+@@ -2604,6 +2645,7 @@ extern "system" fn wait_value(
      mask: u32,
      _flags: u32,
  ) {
@@ -3586,7 +4284,7 @@ index 58a0009..b453d4d 100644
      wait_for(this, address, comparison, u64::from(reference), Some(mask));
  }
  extern "system" fn wait_value64(
-@@ -2613,6 +2651,7 @@ extern "system" fn wait_value64(
+@@ -2613,6 +2655,7 @@ extern "system" fn wait_value64(
      reference: u64,
      _flags: u32,
  ) {
@@ -3594,7 +4292,7 @@ index 58a0009..b453d4d 100644
      wait_for(this, address, comparison, reference, None);
  }
  
-@@ -2622,6 +2661,7 @@ extern "system" fn wait_value64(
+@@ -2622,6 +2665,7 @@ extern "system" fn wait_value64(
  /// syncs and accesses, the texture barriers on the textures' host copies,
  /// which are in the layouts the title states (`crate::barriers`).
  extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
@@ -3602,7 +4300,7 @@ index 58a0009..b453d4d 100644
      let _zone = larp_tracy::zone_fine!("list: barrier groups");
      // Diagnostics: counted.
      #[cfg(feature = "diagnostics")]
-@@ -2652,11 +2692,13 @@ extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
+@@ -2652,11 +2696,13 @@ extern "system" fn barrier_groups(this: This, count: u32, groups: *const u8) {
  /// (the clocks a few frames later for its frame statistics, the
  /// watchdog's location markers at a crash).
  extern "system" fn write32(this: This, address: u64, value: u32, _flush: u32, _flags: u32) {
@@ -4927,6 +5625,191 @@ index 4baa3f6..b66cbda 100644
      let o3_variant = pick_heap_variant(hash, stage, base);
      let od_variant = base.od.as_deref().and_then(|f| pick_heap_variant(hash, stage, f));
      let env = std::env::var("LARP_NVIDIA_SHADOW_REPLACE").ok();
+diff --git a/crates/larp-gpu/src/sparse.rs b/crates/larp-gpu/src/sparse.rs
+index 21821a5..79feb41 100644
+--- a/crates/larp-gpu/src/sparse.rs
++++ b/crates/larp-gpu/src/sparse.rs
+@@ -479,8 +479,11 @@ pub(crate) fn send(host: &crate::host::Host) {
+     }
+     let now = crate::host::now_us();
+     let (mut maps, mut unmaps) = (Vec::new(), Vec::new());
+-    // Whether a chunk of the pieces' buffers is among those mapped (module comment).
+-    let mut geometry = false;
++    // Whether a chunk of the pieces' buffers is among those mapped or idle-unmapped.
++    let mut geometry_mapped = false;
++    let mut geometry_idle_unmapped = false;
++    // Whether any mapping or unmapping is of the pieces' buffers, which the copy queue writes.
++    let mut geometry_any = false;
+     let mut back: Vec<crate::heaps::Tiles> = Vec::new();
+     let mut ended: Vec<ID3D12Resource> = Vec::new();
+     {
+@@ -493,7 +496,8 @@ pub(crate) fn send(host: &crate::host::Host) {
+                 continue;
+             }
+             k.mapped = true;
+-            geometry |= e.class == Class::Geometry;
++            geometry_mapped |= e.class == Class::Geometry;
++            geometry_any |= e.class == Class::Geometry;
+             let tiles = (e.chunk / TILE) as u32;
+             maps.push(Op {
+                 resource: e.resource.clone(),
+@@ -514,6 +518,8 @@ pub(crate) fn send(host: &crate::host::Host) {
+                 continue;
+             }
+             let Some(k) = e.chunks.remove(&c) else { continue };
++            geometry_idle_unmapped |= e.class == Class::Geometry;
++            geometry_any |= e.class == Class::Geometry;
+             let tiles = (e.chunk / TILE) as u32;
+             unmaps.push(Op { resource: e.resource.clone(), tile: c * tiles, tiles, heap: None });
+             back.push(k.tiles);
+@@ -524,6 +530,7 @@ pub(crate) fn send(host: &crate::host::Host) {
+         }
+         for id in std::mem::take(dead) {
+             let Some(e) = buffers.remove(&id) else { continue };
++            geometry_any |= e.class == Class::Geometry;
+             let (tiles, class) = ((e.chunk / TILE) as u32, e.class as usize);
+             for (c, k) in e.chunks {
+                 unmaps.push(Op { resource: e.resource.clone(), tile: c * tiles, tiles, heap: None });
+@@ -538,13 +545,17 @@ pub(crate) fn send(host: &crate::host::Host) {
+         }
+         PENDING.store(!to_map.is_empty() || !idle.is_empty() || !dead.is_empty(), Ordering::Release);
+     }
++    let after_copies = !std::env::var("LARP_TILES_AFTER_COPIES").is_ok_and(|v| v.trim() == "0");
++    if after_copies && (!unmaps.is_empty() || (geometry_any && !maps.is_empty())) {
++        host.tiles_behind_copies();
++    }
+     if !unmaps.is_empty() {
+         host.tiles_send(true, |queue| update(queue, &mut unmaps));
+     }
+     if !maps.is_empty() {
+         host.tiles_send(false, |queue| update(queue, &mut maps));
+     }
+-    if geometry {
++    if geometry_mapped || (after_copies && geometry_idle_unmapped) {
+         host.geometry_tiles_sent();
+     }
+     // The buffers before their pieces: no buffer left maps a piece given back.
+diff --git a/crates/larp-gpu/src/texture.rs b/crates/larp-gpu/src/texture.rs
+index acf9f95..db99596 100644
+--- a/crates/larp-gpu/src/texture.rs
++++ b/crates/larp-gpu/src/texture.rs
+@@ -158,11 +158,16 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
+     let first = list.first_use(placed as usize);
+     // Copied at the list's first use of the view and again after a write
+     // of the source in the list (its last use is then another than this
+-    // read). The copy stands where the title reads the view: the source in
+-    // a layout shaders read it in, which holds a copy's read
+-    // (`crate::barriers`); the view's own texture is one the title does
+-    // not track, in the common layout, which holds the copy's write.
+-    let written = crate::resource::host_side(source).is_some_and(|(copy, _)| list.uses(source, &copy, COPY_SOURCE));
++    // read). The copy stands where the title reads the view: when the
++    // source rests in SHADER_RESOURCE, `bracket_in_list` moves it to
++    // COPY_SOURCE around the copy and back; the view's own texture is one
++    // the title does not track, in the common layout, which holds the
++    // copy's write.
++    let source_copy = crate::resource::host_side(source).map(|(copy, _)| copy);
++    let written = source_copy.as_ref().is_some_and(|copy| {
++        const SHADER_READ: u32 = 0x40 | 0x80;
++        list.uses(source, copy, if copy.rest().is_some() { COPY_SOURCE } else { SHADER_READ })
++    });
+     if !first && !written {
+         return true;
+     }
+@@ -224,15 +229,30 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
+             ),
+         );
+     }
++    // Bracket `source` to `LAYOUT_COPY_SOURCE` around the read into
++    // `through.buffer` when its current layout does not hold `COPY_SOURCE`
++    // (e.g. `LAYOUT_SHADER_RESOURCE`).
++    let (to_copy, back_from_copy) = if let Some(copy) = &source_copy {
++        crate::barriers::bracket_in_list(
++            list,
++            copy,
++            crate::barriers::LAYOUT_SHADER_RESOURCE,
++            crate::barriers::ACCESS_COPY_SOURCE,
++        )
++    } else {
++        (Vec::new(), Vec::new())
++    };
+     // SAFETY: an open list and live resources; the buffer is as big as
+     // the footprints and rests in the common state between copies.
+     unsafe {
++        crate::barriers::record_textures(&list.list, &to_copy);
+         list.list
+             .ResourceBarrier(&[crate::host::transition(&through.buffer, common, written)]);
+         for (index, (of_written, _)) in through.parts.iter().enumerate() {
+             list.list
+                 .CopyTextureRegion(&rows(of_written), 0, 0, 0, &part(from, index), None);
+         }
++        crate::barriers::record_textures(&list.list, &back_from_copy);
+         list.list
+             .ResourceBarrier(&[crate::host::transition(&through.buffer, written, read)]);
+         for (index, (_, of_read)) in through.parts.iter().enumerate() {
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 1f00a7d..72aad7d 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -2753,6 +2753,7 @@ pub fn handle_window_message(
+             false
+         }
+         wm::WM_KILLFOCUS => {
++            MOUSE_BUTTONS.store(0, Ordering::Relaxed);
+             if owns_window_focus(capture_hwnd(), raw_input_hwnd(), target) {
+                 MAP_RELEASED.store(false, Ordering::Relaxed);
+                 MENU_CAPTURE.store(MENU_CAP_IDLE, Ordering::Relaxed);
+@@ -2763,6 +2764,7 @@ pub fn handle_window_message(
+         }
+         wm::WM_ACTIVATE => {
+             if (wparam & 0xFFFF) == 0 {
++                MOUSE_BUTTONS.store(0, Ordering::Relaxed);
+                 if owns_window_focus(capture_hwnd(), raw_input_hwnd(), target) {
+                     MAP_RELEASED.store(false, Ordering::Relaxed);
+                     MENU_CAPTURE.store(MENU_CAP_IDLE, Ordering::Relaxed);
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index 3de3cb5..2e178ba 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -285,6 +285,28 @@ fn hook(hwnd: HWND) {
+     }
+     super::theme::apply(hwnd);
+     detach_ime(hwnd);
++    keep_display_awake(true);
++}
++
++/// Keeps the monitor and system awake while the title window is active
++/// (prevents display sleep during controller gameplay and cutscenes).
++fn keep_display_awake(active: bool) {
++    const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
++    const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
++    const ES_CONTINUOUS: u32 = 0x8000_0000;
++    #[link(name = "kernel32")]
++    unsafe extern "system" {
++        fn SetThreadExecutionState(es_flags: u32) -> u32;
++    }
++    let flags = if active {
++        ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
++    } else {
++        ES_CONTINUOUS
++    };
++    // SAFETY: standard Win32 thread execution state hint.
++    unsafe {
++        let _ = SetThreadExecutionState(flags);
++    }
+ }
+ 
+ /// Detaches the Windows IME from `hwnd` so CJK input methods (MS Pinyin,
+@@ -338,6 +360,10 @@ extern "system" fn window_proc(
+     }
+     if message == wm::WM_SETFOCUS {
+         detach_ime(hwnd);
++        keep_display_awake(true);
++    }
++    if message == wm::WM_NCDESTROY {
++        keep_display_awake(false);
+     }
+     if larp_gpu::alt_enter(hwnd, message, wparam, lparam) {
+         return 0;
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
 index c643bc9..298e9a5 100644
 --- a/crates/larp-hle/src/mousehook.rs
@@ -4970,10 +5853,36 @@ index c643bc9..298e9a5 100644
      (dx, dy)
  }
 diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
-index 0775632..b802f4e 100644
+index 0775632..b6fc9d0 100644
 --- a/crates/larp-shader/src/emit/lower.rs
 +++ b/crates/larp-shader/src/emit/lower.rs
-@@ -2323,6 +2323,7 @@ fn lane_constant_masks(st: &Structured) -> bool {
+@@ -100,8 +100,8 @@ pub(crate) struct Parts<'a> {
+ }
+ 
+ enum Stop {
+-    /// A phi whose incoming value has no DXIL form was read: redo with it missing.
+-    Retry(Value, Why),
++    /// One or more phis whose incoming value has no DXIL form were read: redo with them missing.
++    Retry(Vec<(Value, Why)>),
+     /// Branches a stripped form left out (by block) with a meeting of the group behind
+     /// them: redo with the whole group asked there whether a lane is left ([`Lower::gone`]);
+     /// and those behind which lanes may not leave loops on their own ([`Lower::exit`]);
+@@ -121,8 +121,12 @@ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
+         LIVE_QUADS.set([0; 2]);
+         match Lower::new(parts, &fixed, &bad, &ask, &together, &wavewise).run() {
+             Ok(l) => return Ok(l),
+-            Err(Stop::Retry(v, why)) => {
+-                if bad.insert(v, why).is_some() {
++            Err(Stop::Retry(more)) => {
++                let before = bad.len();
++                for (v, why) in more {
++                    bad.entry(v).or_insert(why);
++                }
++                if bad.len() == before {
+                     return Err(ShaderError::Unsupported {
+                         offset: 0,
+                         what: "a phi that does not settle",
+@@ -2323,6 +2327,7 @@ fn lane_constant_masks(st: &Structured) -> bool {
  /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
  /// [`set_host_max_wave`].
  static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -4981,7 +5890,7 @@ index 0775632..b802f4e 100644
  static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
  
  /// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
-@@ -2493,6 +2494,15 @@ pub fn set_host_max_wave(lanes: u32) {
+@@ -2493,6 +2498,15 @@ pub fn set_host_max_wave(lanes: u32) {
      HOST_MAX_WAVE.store(lanes, std::sync::atomic::Ordering::Relaxed);
  }
  
@@ -4997,7 +5906,7 @@ index 0775632..b802f4e 100644
  thread_local! {
      /// See [`take_needs`].
      static NEEDS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
-@@ -2610,6 +2620,20 @@ thread_local! {
+@@ -2610,6 +2624,20 @@ thread_local! {
      static LANE_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
      /// See [`with_quad_mask`].
      static QUAD_MASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -5018,7 +5927,15 @@ index 0775632..b802f4e 100644
  }
  
  /// Runs `f` with pixel programs lowered as their quad mask variant
-@@ -4137,6 +4161,13 @@ impl<'a> Lower<'a> {
+@@ -3020,6 +3048,7 @@ impl<'a> Lower<'a> {
+                 implicit_derivatives(n)
+                     || n.starts_with("ds_swizzle")
+                     || n.contains("permute")
++                    || n.starts_with("v_permlane")
+                     || n.starts_with("v_mbcnt")
+                     || matches!(n, "v_readlane_b32" | "v_writelane_b32")
+                     || matches!(&i.fields, Fields::Valu(v) if v.dpp.is_some())
+@@ -4137,6 +4166,13 @@ impl<'a> Lower<'a> {
          if LANE_PAIRS.get() {
              self.s.pair_lanes(MEETING_MODE).map_err(|w| unsupported(0, w))?;
          }
@@ -5032,7 +5949,7 @@ index 0775632..b802f4e 100644
          let user_data = self.user_reads.values().copied().collect();
          self.s.samplers = self.samplers.len() as u32;
          let root_cbvs = self.s.root_cbvs.iter().map(|r| r.0).collect();
-@@ -4255,6 +4286,14 @@ impl<'a> Lower<'a> {
+@@ -4255,6 +4291,14 @@ impl<'a> Lower<'a> {
                  let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else {
                      unreachable!()
                  };
@@ -5047,7 +5964,7 @@ index 0775632..b802f4e 100644
                  let n = self.s.m.i32(self.x.mesh_stride);
                  return Val::I32(self.s.m.bin(self.s.entry, Bin::Mul, g, n));
              }
-@@ -5586,39 +5625,54 @@ impl<'a> Lower<'a> {
+@@ -5586,39 +5630,54 @@ impl<'a> Lower<'a> {
          self.s.m.bin(c, Bin::Or, r, sign)
      }
  
@@ -5133,7 +6050,7 @@ index 0775632..b802f4e 100644
      }
  
      /// Whether an f32 value is NaN, tested in integer arithmetic so host
-@@ -6831,6 +6885,20 @@ impl<'a> Lower<'a> {
+@@ -6831,6 +6890,20 @@ impl<'a> Lower<'a> {
          }
          let e = self.s.entry;
          let void = self.s.t.void;
@@ -5154,7 +6071,7 @@ index 0775632..b802f4e 100644
          let (v, p) = (
              self.s.m.i32(mesh.max_vertices),
              self.s.m.i32(mesh.max_primitives),
-@@ -6868,6 +6936,48 @@ impl<'a> Lower<'a> {
+@@ -6868,6 +6941,48 @@ impl<'a> Lower<'a> {
          Ok(())
      }
  
@@ -5203,7 +6120,7 @@ index 0775632..b802f4e 100644
      /// Mesh: the thread's index in the group, which is its vertex and
      /// primitive index.
      fn mesh_thread(&mut self) -> V {
-@@ -8547,12 +8657,12 @@ impl<'a> Lower<'a> {
+@@ -8547,12 +8662,12 @@ impl<'a> Lower<'a> {
                  (r, None)
              }
              "s_bfe_u32" | "s_bfe_i32" => {
@@ -5221,7 +6138,7 @@ index 0775632..b802f4e 100644
              }
              "s_and_b32" | "s_or_b32" | "s_xor_b32" | "s_andn2_b32" | "s_orn2_b32"
              | "s_nand_b32" | "s_nor_b32" | "s_xnor_b32" => {
-@@ -12619,8 +12729,7 @@ impl<'a> Lower<'a> {
+@@ -12619,8 +12734,7 @@ impl<'a> Lower<'a> {
              }
              "v_bfe_u32" | "v_bfe_i32" => {
                  let (a, off, w) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
@@ -5231,7 +6148,7 @@ index 0775632..b802f4e 100644
              }
              "v_bfi_b32" => {
                  let (m, a, b) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
-@@ -15115,6 +15224,22 @@ impl<'a> Lower<'a> {
+@@ -15115,6 +15229,22 @@ impl<'a> Lower<'a> {
                  }
                  _ => (".i32", x),
              };
@@ -5254,7 +6171,7 @@ index 0775632..b802f4e 100644
              let mut args = vec![
                  self.s.m.i32(id as u32),
                  self.s.m.i32(0),
-@@ -15182,6 +15307,22 @@ impl<'a> Lower<'a> {
+@@ -15182,6 +15312,22 @@ impl<'a> Lower<'a> {
              }
              *slot = i;
          }
@@ -5277,6 +6194,104 @@ index 0775632..b802f4e 100644
          let mut args = vec![flat];
          for i in indices {
              args.push(self.s.m.select(c, culled, z, i));
+@@ -15644,8 +15790,15 @@ impl<'a> Lower<'a> {
+         // edge taken for dead may be live.
+         if marked.is_some_and(|n| n != self.read_phis.len()) {
+             let live = self.live_edges();
+-            if let Some(&(v, _, why)) = zeroed.iter().find(|z| live.contains(&(z.0, z.1))) {
+-                return Err(Stop::Retry(v, why));
++            let mut retries = Vec::new();
++            let mut seen = HashSet::new();
++            for &(value, edge, why) in &zeroed {
++                if live.contains(&(value, edge)) && seen.insert(value) {
++                    retries.push((value, why));
++                }
++            }
++            if !retries.is_empty() {
++                return Err(Stop::Retry(retries));
+             }
+         }
+         for (phi, incoming) in std::mem::take(&mut self.counters).into_values() {
+@@ -15711,6 +15864,7 @@ impl<'a> Lower<'a> {
+         // is never read.
+         let live = self.live_edges();
+         marked.get_or_insert(self.read_phis.len());
++        let mut retries: Vec<(Value, Why)> = Vec::new();
+         for (v, b, i) in std::mem::take(&mut self.data_phis) {
+             let phi = &p.blocks[b].phis[i];
+             let bit = phi.reg == Reg::Scc;
+@@ -15726,6 +15880,7 @@ impl<'a> Lower<'a> {
+                     .iter()
+                     .any(|a| matches!(self.vals.get(a), Some(Val::I32(_))));
+             let mut incoming = Vec::new();
++            let mut retry: Option<Why> = None;
+             for (n, &q) in p.blocks[b].preds.iter().enumerate() {
+                 let Some(qb) = self.tail[q] else { continue };
+                 let qb = self.edges.get(&(q, b)).copied().unwrap_or(qb);
+@@ -15759,7 +15914,10 @@ impl<'a> Lower<'a> {
+                     {
+                         match self.mask_dword(arg) {
+                             Ok(x) => x,
+-                            Err(why) => return Err(Stop::Retry(phi.value, why)),
++                            Err(why) => {
++                                retry = Some(why);
++                                break;
++                            }
+                         }
+                     }
+                     // SCC of a mask operation ("some lane is left") joined with a scalar test:
+@@ -15781,21 +15939,28 @@ impl<'a> Lower<'a> {
+                             for &other in p.blocks[b].preds.iter().filter(|&&o| o != q) {
+                                 need(other);
+                             }
+-                            return Err(Stop::Retry(phi.value, LANE_MASK));
++                            retry = Some(LANE_MASK);
++                            break;
+                         }
+                         match self.scc_some(arg) {
+                             Ok(x) => x,
+-                            Err(why) => return Err(Stop::Retry(phi.value, why)),
++                            Err(why) => {
++                                retry = Some(why);
++                                break;
++                            }
+                         }
+                     }
+                     (Some(Val::Bit(_)), false) if read => {
+-                        return Err(Stop::Retry(phi.value, "an SCC joined with SGPR values"));
++                        retry = Some("an SCC joined with SGPR values");
++                        break;
+                     }
+                     (Some(Val::Missing(why)), _) if read => {
+-                        return Err(Stop::Retry(phi.value, why));
++                        retry = Some(why);
++                        break;
+                     }
+                     _ if read => {
+-                        return Err(Stop::Retry(phi.value, "a join of mismatched values"));
++                        retry = Some("a join of mismatched values");
++                        break;
+                     }
+                     (val, _) => {
+                         zeroed.push((
+@@ -15816,7 +15981,16 @@ impl<'a> Lower<'a> {
+                 };
+                 incoming.push((x, qb));
+             }
+-            self.s.m.set_phi(v, incoming);
++            if let Some(why) = retry {
++                retries.push((phi.value, why));
++                continue;
++            }
++            if retries.is_empty() {
++                self.s.m.set_phi(v, incoming);
++            }
++        }
++        if !retries.is_empty() {
++            return Err(Stop::Retry(retries));
+         }
+         for (v, b, i) in std::mem::take(&mut self.free_phis) {
+             let phi = &p.blocks[b].phis[i];
 diff --git a/crates/larp-shader/src/emit/mesh_pull.rs b/crates/larp-shader/src/emit/mesh_pull.rs
 new file mode 100644
 index 0000000..d367ffb
@@ -6005,6 +7020,31 @@ index 3e5b002..4591258 100644
  [numthreads(32, 1, 1)]
  void main(SPIRV_Cross_Input stage_input)
  {
+diff --git a/shaders/replace/191ecaed66eea3b1.compute.hlsl b/shaders/replace/191ecaed66eea3b1.compute.hlsl
+index ee5b391..dd2c1a2 100644
+--- a/shaders/replace/191ecaed66eea3b1.compute.hlsl
++++ b/shaders/replace/191ecaed66eea3b1.compute.hlsl
+@@ -143,7 +143,7 @@ uint view_shift(uint e) { return view_shifts.Load(min(e, 2097151u) << 2u); }
+ 
+ ByteAddressBuffer heap_bab(uint i) { ByteAddressBuffer r = ResourceDescriptorHeap[i]; return r; }
+ Buffer<uint> heap_buffer(uint i) { Buffer<uint> r = ResourceDescriptorHeap[i]; return r; }
+-RWBuffer<float4> heap_rwbuffer(uint i) { RWBuffer<float4> r = ResourceDescriptorHeap[i]; return r; }
++RWBuffer<uint> heap_rwbuffer(uint i) { RWBuffer<uint> r = ResourceDescriptorHeap[i]; return r; }
+ Texture2D<float4> heap_texture(uint i) { Texture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
+ Texture2DArray<float4> heap_texture_array(uint i) { Texture2DArray<float4> r = ResourceDescriptorHeap[i]; return r; }
+ RWTexture2D<float4> heap_rwtexture(uint i) { RWTexture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
+@@ -182,8 +182,9 @@ static const uint STRIDE_0_260 = 48u, STRIDE_0_60 = 32u, STRIDE_0_1e0 = 32u, STR
+ 
+ // Typed views: table 0 +0xa0 (read), +0x780 (read and written).
+ uint typed_x(uint e, uint i) { return heap_buffer(min(e, NULL_SLOT)).Load(min(i, MAX_INDEX)); }
+-uint typed_rw_x(uint e, uint i) { return asuint(heap_rwbuffer(min(e, NULL_SLOT))[min(i, MAX_INDEX)].x); }
+-void typed_rw_store(uint e, uint i, uint w) { heap_rwbuffer(min(e, NULL_SLOT))[min(i, MAX_INDEX)] = asfloat(uint4(w, w, w, w)); }
++// The tile list is R32_UINT; its coordinates and flags are packed bits (larp#6313).
++uint typed_rw_x(uint e, uint i) { return heap_rwbuffer(min(e, NULL_SLOT))[min(i, MAX_INDEX)]; }
++void typed_rw_store(uint e, uint i, uint w) { heap_rwbuffer(min(e, NULL_SLOT))[min(i, MAX_INDEX)] = w; }
+ 
+ // Textures from a table, and from the heap at a byte offset the code computes (s_load from s[6:7] at
+ // 0x30f0, 0x6774: a constant of table 0 +0x880 shifted left 5 at 0x30ec, 0x6770): one bound on the slot.
 diff --git a/shaders/replace/221925bf9ed4e06e.compute.hlsl b/shaders/replace/221925bf9ed4e06e.compute.hlsl
 index 1be8873..38a6c80 100644
 --- a/shaders/replace/221925bf9ed4e06e.compute.hlsl
@@ -6985,7 +8025,7 @@ index 2f3ba04..a5cd4ee 100644
  void main(SPIRV_Cross_Input stage_input)
  {
 diff --git a/shaders/replace/b8f3f7979d6bbc50.compute.hlsl b/shaders/replace/b8f3f7979d6bbc50.compute.hlsl
-index 0c222f0..a69ef30 100644
+index 0c222f0..fc5a0ff 100644
 --- a/shaders/replace/b8f3f7979d6bbc50.compute.hlsl
 +++ b/shaders/replace/b8f3f7979d6bbc50.compute.hlsl
 @@ -103,6 +103,9 @@
@@ -7008,6 +8048,33 @@ index 0c222f0..a69ef30 100644
  void main(uint3 group_id : SV_GroupID)
  {
      uint4 u = ud[1u];
+@@ -169,7 +174,7 @@ void main(uint3 group_id : SV_GroupID)
+     uint count = k.y;
+     uint width = k.z;
+     // 0x38: table 0 +0x780, the typed buffer read at 0x124 and written at 0x10f4.
+-    RWBuffer<float4> words = ResourceDescriptorHeap[min(list_word(table0, 1920u), NULL_SLOT)];
++    RWBuffer<uint> words = ResourceDescriptorHeap[min(list_word(table0, 1920u), NULL_SLOT)];
+ 
+     uint x, y;
+     divide(gid, width, y, x);                   // v1 = x, v2 = y
+@@ -189,7 +194,7 @@ void main(uint3 group_id : SV_GroupID)
+     uint word = 0u;
+     if (in_x && in_y && gid < count)
+     {
+-        word = asuint(words[min((count << 1u) + gid, MAX_ELEMENT)].x);
++        word = words[min((count << 1u) + gid, MAX_ELEMENT)];
+         live = true;
+     }
+ 
+@@ -300,7 +305,7 @@ void main(uint3 group_id : SV_GroupID)
+                 uint first_c = fv.Load((c << 3u) + fs);
+                 uint in_wave = below[c] + (upper ? xch[lower_wave + c] : 0u);
+                 uint at = first_c + lds[800u + c] + lds[w + (c << 5u)] + in_wave;
+-                words[min(at, MAX_ELEMENT)] = asfloat(uint4(value, value, value, value));
++                words[min(at, MAX_ELEMENT)] = value;
+             }
+         }
+     }
 diff --git a/shaders/replace/be1e7049f0bd75d0.compute.hlsl b/shaders/replace/be1e7049f0bd75d0.compute.hlsl
 index fb29857..a6b912b 100644
 --- a/shaders/replace/be1e7049f0bd75d0.compute.hlsl

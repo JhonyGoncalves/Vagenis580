@@ -3,6 +3,34 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 1.0.0-rc.1 (Vagenis580 — Blocos 1–3: Fim do device removed, DCC/HTILE, Equilíbrio Dia/Noite e FSR 3.1.6 FG Opcional) ==
+- Estabilidade crítica (Bloco 1 — validado em sessões longas sem device removed):
+  - Sincronização cross-queue de desmapeamento de tiles esparsos (`tiles_behind_copies`
+    + `geometry_tiles_sent` em `sparse.rs` e `host.rs`, portado de `MiniXS rc.8` /
+    `vodka 0.7.0` / `JLVI 0.5.2`) — elimina a causa raiz de `0x887A0005` (`device removed`)
+    em sessões longas.
+  - Guards D3D12 (`list.rs`, `larp#6533`): ignora self-copy (`to == from`) e
+    `ClearDepthStencilView` com flags `0`.
+  - Lista de tiles de sombra solar (`191ecaed66eea3b1` / `b8f3f7979d6bbc50`, `larp#6313`)
+    convertida de `RWBuffer<float4>` para `RWBuffer<uint>` nativo + classificação
+    Wave64 para `v_permlane` (`lower.rs`, `larp#6294`).
+- Desempenho e compilação de shaders (Bloco 2):
+  - Preservação de `LAYOUT_SHADER_RESOURCE` (**DCC/HTILE**, `larp#5502`) em
+    `barriers.rs`, `host.rs`, `texture.rs`, `dlss.rs`, `dlssfg.rs` e `fsr.rs`:
+    mantém a compressão nativa de cor/profundidade da Polaris no barramento GDDR5.
+  - Agrupamento de retentativas de PHI (**Batch PHI Retries**, `larp#3426`) em
+    `lower.rs`, reduzindo retrabalho na tradução de shaders.
+- Fidelidade visual Dia/Noite e polimento (Bloco 3):
+  - `gather_fast` agora sinaliza `points[POINTS_READY]` (elimina interiores totalmente
+    pretos à noite); `is_garbage()` também remove pontinhos vermelho-neon à noite.
+  - Exposição e piso ambiente equilibrados para dia e noite (`LARP_EXPOSURE=0.60`,
+    `LARP_AMBIENT_FLOOR=0.09`): céu azul com nuvens de manhã e pretos naturais à noite.
+  - Tela sempre acesa durante o jogo (`SetThreadExecutionState` em `lifecycle.rs`) e
+    correção de clique LMB/RMB travado ao dar Alt+Tab (`MOUSE_BUTTONS` zerado em
+    `WM_KILLFOCUS`/`WM_ACTIVATE` em `gameinput/mouse.rs`).
+  - Lançador `LMScenova-Larp.exe`: novo botão opcional de **FSR 3.1.6 Frame Generation
+    (2x)** nas Opções e aviso de memória virtual para PCs com 16 GB de RAM.
+
 == 1.0.0-pre.8 (Vagenis580 — Fase G: Sombras/SSAO Suaves, Fim dos Contornos Verdes e Pacote de FPS) ==
 - Qualidade de sombras e eliminação de artefatos noturnos:
   - Destravado `CS_TemporalResolve2_Opaque_FrameStatistics` em `pipeline.rs` +

@@ -548,8 +548,8 @@
                 </Viewbox>
                 <StackPanel>
                   <TextBlock Style="{StaticResource Body}">
-                    <Run Text="Versão experimental." Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
-                    <Run Text="Roda entre 9 e 18 fps (10 a 11 na cidade). Entre 6 e 13 minutos de jogo a placa pode parar, mas o jogo salvo continua lá."/>
+                    <Run Text="Vagenis580 (v1.0.0-rc.1)." Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
+                    <Run Text="Roda entre 10 e 22 fps sem FG na RX 580 8 GB (com DCC/HTILE, anti-device-removed e FSR 3.1.6 FG opcional nas Opções)."/>
                   </TextBlock>
                   <StackPanel x:Name="KnownList" Visibility="Collapsed" Margin="0,10,0,0">
                     <TextBlock Style="{StaticResource Bullet}" Text="•  Quando a placa para (device removed), o jogo fecha e o lançador avisa. Abra de novo e, se puder, junte os logs."/>
@@ -632,6 +632,14 @@
                   </StackPanel>
                 </Border>
                 <TextBlock Text="Limita o tamanho máximo dos mips de texturas streaming para manter os 8 GB da RX 580 sem vazar para a RAM compartilhada." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
+                <TextBlock Text="Geração de quadros (FSR 3.1.6 Frame Generation)" Style="{StaticResource Label}"/>
+                <Border Style="{StaticResource SegGroup}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="OptFgOff" Style="{StaticResource Seg}" GroupName="optFg" Content="Desligado (menos VRAM)"/>
+                    <RadioButton x:Name="OptFgFsr" Style="{StaticResource Seg}" GroupName="optFg" Content="FSR 3.1.6 (2x fluido)"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="Gera 1 quadro extra por quadro real via AMD FSR 3.1.6 (aumenta fluidez visual; usa um pouco mais de VRAM)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
                 <TextBlock Text="Diagnóstico de falha da GPU (VKD3D_CONFIG=fault)" Style="{StaticResource Label}"/>
                 <Border Style="{StaticResource SegGroup}">
                   <StackPanel Orientation="Horizontal">
@@ -639,6 +647,7 @@
                     <RadioButton x:Name="OptFaultOn" Style="{StaticResource Seg}" GroupName="optFault" Content="Ligado (relato de crash)"/>
                   </StackPanel>
                 </Border>
+                <TextBlock Text="Dica de RAM (16 GB): mantenha o arquivo de paginação (memória virtual) do Windows em 16 GB+ e feche navegadores pesados antes de jogar." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,12,0,0"/>
                 <TextBlock Text="Quando ligado, grava o endereço e a causa exata no vkd3d.log se a placa travar (pode reduzir um pouco o fps)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
               </StackPanel>
             </Border>

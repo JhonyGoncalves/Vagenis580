@@ -1,9 +1,9 @@
-Vagenis580 — Build 1.0.0-pre.8
-Data: 2026-12-13 15:37:49
+Vagenis580 — Build 1.0.0-rc.1
+Data: 2026-12-13 22:26:44
 Branch: Vagenis580 (larp release/amd-v1.3.1 @ 87f901788e88 + patch RX 580)
-Pacote: LMScenova-Larp-1.0.0-pre.8.zip (83040351 bytes)
+Pacote: LMScenova-Larp-1.0.0-rc.1.zip (83042279 bytes)
 
 SHA-256:
-  LMScenova-Larp.exe             2b439e55a3853310632fb1bd5ef58c4c24ba7b927d1804e3a8153f68a06171d2
-  bin/Scenova-Larp.exe           bba0bcd42660e843fc0ffbdc374c4c4246b2cc02aa4a7ff75751281030f1a10d
-  LMScenova-Larp-1.0.0-pre.8.zip 0ecee5981075f38141f331522c64880e6b035e92af5cf391c657b3bd726b0f65
+  LMScenova-Larp.exe             aa60035cccd08ef07f95253f6ccf79c16cda51b360a9857f7ee9f0e6d8fefd0e
+  bin/Scenova-Larp.exe           a183ddab61f6777671cc41a7cc8c1a639816d691605fab003ac79a23898581f9
+  LMScenova-Larp-1.0.0-rc.1.zip        4ace2550a5bf6a0f592cfc67f544ac8fce6654e7e777e993da2e76bffd070624
