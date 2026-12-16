@@ -68,8 +68,9 @@ def test_rx580_defaults():
     assert '("VKD3D_DEBUG", "err")' in cs, "VKD3D_DEBUG deve ser 'err' para evitar spam de 20+ MB"
     assert '("DXVK_LOG_LEVEL", "error")' in cs, "DXVK_LOG_LEVEL deve ser 'error'"
     assert 'const string Repo = "JhonyGoncalves/Vagenis580";' in cs, "Repo do updater incorreto"
-    assert 'MeshBankMb = "96"' in cs, "Padrao MeshBankMb deve ser 96 MB (192 MB totais)"
-    assert "mesh_bank_mb = 96" in ini, "options.ini deve trazer mesh_bank_mb = 96"
+    assert 'MeshBankMb = "128"' in cs, "Padrao MeshBankMb deve ser 128 MB (256 MB totais, sem estourar VRAM na RX 580 8 GB)"
+    assert "mesh_bank_mb = 128" in ini, "options.ini deve trazer mesh_bank_mb = 128"
+    assert '("LARP_MESH_BATCH_GROUPS", "256")' in cs, "LARP_MESH_BATCH_GROUPS deve ser 256 para elevar parts_a_batch com 128 MB"
     return "Defaults RX 580 8 GB (VRAM, logs e repo) validados"
 
 
@@ -125,7 +126,7 @@ def test_launcher_build():
         text=True,
     )
     assert proc.returncode == 0, f"Falha ao compilar lancador:\n{proc.stdout}\n{proc.stderr}"
-    exe = out_dir / "LMScenova-Larp.exe"
+    exe = out_dir / "Vagenis580.exe"
     assert exe.exists() and exe.stat().st_size > 50_000, "Executavel do lancador ausente ou corrompido"
     return f"Compilado {exe.name} ({exe.stat().st_size} bytes)"
 

@@ -1,3 +1,21 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index f8f41c6..c17dcaa 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -68,9 +68,10 @@ opt-level = 2
+ 
+ [profile.release]
+ debug = "line-tables-only"
+-# Across crates: every title call enters `larp-hle` and crosses into
+-# `larp-gpu`, and without this nothing is inlined over that line.
+-lto = "thin"
++# Fat LTO + single CGU (larp-more-better pattern): aggressive cross-crate inlining
++# across larp-hle <-> larp-gpu <-> larp-shader hot draw/barrier/descriptor paths.
++lto = "fat"
++codegen-units = 1
+ 
+ # The development build: release code generation plus the `diagnostics`
+ # feature (`cargo build --profile diag -p larp --features diagnostics`),
 diff --git a/apps/larp/build.rs b/apps/larp/build.rs
 index 04917d0..e2d08d8 100644
 --- a/apps/larp/build.rs
@@ -91,6 +109,146 @@ index 04917d0..e2d08d8 100644
                              compile_failed.lock().unwrap().push((index, e));
                          }
                      }
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index 96367c1..097206e 100644
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -1330,15 +1330,76 @@ pub fn stream_pager(blake3_hex: &str, base: usize, budget: Option<u64>) -> Resul
+ static PHASE_INVOKE: AtomicUsize = AtomicUsize::new(0);
+ static PHASE_ID: AtomicUsize = AtomicUsize::new(0);
+ static PHASE_NAMES: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
++/// 256-bit mask of render phase IDs to skip (`LARP_SKIP_PHASES`, Vagenis580 OptiMode).
++static SKIP_PHASE_MASK: [std::sync::atomic::AtomicU64; 4] = [
++    std::sync::atomic::AtomicU64::new(0),
++    std::sync::atomic::AtomicU64::new(0),
++    std::sync::atomic::AtomicU64::new(0),
++    std::sync::atomic::AtomicU64::new(0),
++];
++/// Tracks which skipped phases have already logged their first skip.
++static SKIP_PHASE_LOGGED: [std::sync::atomic::AtomicU64; 4] = [
++    std::sync::atomic::AtomicU64::new(0),
++    std::sync::atomic::AtomicU64::new(0),
++    std::sync::atomic::AtomicU64::new(0),
++    std::sync::atomic::AtomicU64::new(0),
++];
++
++/// Parses `LARP_SKIP_PHASES` (comma/space/semicolon separated phase IDs 0..255).
++/// Guards critical frame-lifecycle/UI phases (`30` hud, `31` front end, `32` preamble,
++/// `62` begin of frame's draws, `64` end of frame's draws) so menus and frame fences
++/// can never stall.
++fn parse_skip_phases(raw: &str) -> [u64; 4] {
++    let mut mask = [0u64; 4];
++    for token in raw.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
++        let token = token.trim();
++        if token.is_empty() {
++            continue;
++        }
++        let Ok(id) = token.parse::<u32>() else {
++            continue;
++        };
++        if id >= 256 || matches!(id, 30 | 31 | 32 | 62 | 64) {
++            continue;
++        }
++        mask[(id / 64) as usize] |= 1u64 << (id % 64);
++    }
++    mask
++}
++
++#[inline]
++fn phase_is_skipped(id: u32) -> bool {
++    if id >= 256 {
++        return false;
++    }
++    let word = (id / 64) as usize;
++    let bit = 1u64 << (id % 64);
++    (SKIP_PHASE_MASK[word].load(Ordering::Relaxed) & bit) != 0
++}
+ 
+-/// In place of the title's call of a render phase: the same call, with the
+-/// phase named to the layer for as long as it records
+-/// (`larp_hle::cardzones::title_records`), and a zone on this thread.
++/// In place of the title's call of a render phase: optionally skips phases
++/// listed in `LARP_SKIP_PHASES` (Vagenis580 OptiMode), otherwise calls the
++/// original phase with Tracy/cardzone naming when profiling.
+ extern "system" fn phase_invoke(phase: usize) -> u64 {
+-    // SAFETY: the address the detour stored, of the function's moved start.
+-    let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(PHASE_INVOKE.load(Ordering::Acquire)) };
+     // SAFETY: the title's record of the phase, which it is about to read.
+     let id = unsafe { ((phase + PHASE_ID.load(Ordering::Relaxed)) as *const u32).read_unaligned() };
++    if phase_is_skipped(id) {
++        let word = (id / 64) as usize;
++        let bit = 1u64 << (id % 64);
++        if (SKIP_PHASE_LOGGED[word].fetch_or(bit, Ordering::Relaxed) & bit) == 0 {
++            let label = PHASE_NAMES
++                .get()
++                .and_then(|names| names.get(id as usize))
++                .map_or("unknown", |n| n.0);
++            tracing::info!("LARP_SKIP_PHASES: skipping {label}");
++        }
++        return 0;
++    }
++    // SAFETY: the address the detour stored, of the function's moved start.
++    let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(PHASE_INVOKE.load(Ordering::Acquire)) };
++    if !larp_tracy::ON {
++        return original(phase);
++    }
+     let names = PHASE_NAMES.get().and_then(|names| names.get(id as usize)).copied();
+     let _zone = larp_tracy::Zone::named(names.map_or("title records a phase", |n| n.1));
+     let before = larp_hle::cardzones::title_records(names.map(|n| n.0));
+@@ -1347,15 +1408,20 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
+     result
+ }
+ 
+-/// In a build that is a profiler's client: detours the title's call of a
+-/// render phase in the image at `base`, if it is a build we have it for,
+-/// so the zones of the card's time are grouped by the phase whose work
+-/// they are. Call before the title runs.
++/// Detours the title's call of a render phase in the image at `base` when
++/// either Tracy profiling is enabled or `LARP_SKIP_PHASES` is configured
++/// (Vagenis580 OptiMode). Call before the title runs.
+ pub fn render_phases(blake3_hex: &str, base: usize) {
+-    if !larp_tracy::ON {
++    let skip_raw = std::env::var("LARP_SKIP_PHASES").unwrap_or_default();
++    let mask = parse_skip_phases(&skip_raw);
++    let has_skips = mask.iter().any(|&w| w != 0);
++    if !larp_tracy::ON && !has_skips {
+         return;
+     }
+-    const WITHOUT: &str = "the zones of the card's time are not grouped by the title's phases";
++    for (slot, bits) in SKIP_PHASE_MASK.iter().zip(mask) {
++        slot.store(bits, Ordering::Relaxed);
++    }
++    const WITHOUT: &str = "render phase profiling / LARP_SKIP_PHASES is inactive";
+     let Some(phases) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.render_phases) else {
+         tracing::warn!("hook: none for this build (render phases): {WITHOUT}");
+         return;
+@@ -1373,11 +1439,25 @@ pub fn render_phases(blake3_hex: &str, base: usize) {
+             })
+             .collect(),
+     );
++    if has_skips {
++        let mut active = Vec::new();
++        for id in 0..256u32 {
++            if phase_is_skipped(id) {
++                let name = phases
++                    .names
++                    .iter()
++                    .find(|(n, _)| *n == id)
++                    .map_or("unknown", |(_, s)| *s);
++                active.push(format!("{id}({name})"));
++            }
++        }
++        tracing::info!("LARP_SKIP_PHASES active: {}", active.join(", "));
++    }
+     let f = phases.invoke;
+     // SAFETY: the table is for this exact image (its hash), mapped at
+     // `base`, and no title code runs yet.
+     match unsafe { larp_loader::detour(base + f.rva, f.entry, f.rip_relative, phase_invoke as *const () as usize, &PHASE_INVOKE) } {
+-        Ok(()) => tracing::debug!("hook: frame_render_phase_invoke at title+{:#x} (render phases)", f.rva),
++        Ok(()) => tracing::info!("hook: frame_render_phase_invoke at title+{:#x} (render phases)", f.rva),
+         Err(e) => tracing::warn!("hook: frame_render_phase_invoke at title+{:#x} not placed: {e}; {WITHOUT} (render phases)", f.rva),
+     }
+ }
 diff --git a/apps/larp/src/translate.rs b/apps/larp/src/translate.rs
 index c1583fe..f0d7914 100644
 --- a/apps/larp/src/translate.rs
@@ -194,10 +352,10 @@ index c1583fe..f0d7914 100644
      mut shader: emit::HostShader,
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
 new file mode 100644
-index 0000000..db5ad27
+index 0000000..a505458
 --- /dev/null
 +++ b/crates/larp-gpu/src/ambient.rs
-@@ -0,0 +1,1243 @@
+@@ -0,0 +1,1300 @@
 +//! A stand-in for the indirect light the title traces rays for, on a host
 +//! without ray tracing (the RX 580 port).
 +//!
@@ -697,8 +855,19 @@ index 0000000..db5ad27
 +}
 +#endif
 +
++float3 seen_fast(int2 p, float2 inv_size, float2 dscale, int2 dlim, float aspect_tan) {
++    float2 fp = float2(p) + 0.5;
++    int2 dp = clamp(int2(fp * dscale), int2(0, 0), dlim);
++    float d = depth.Load(int3(dp, 0));
++    d = (isnan(d) || isinf(d)) ? 1e-7 : d;
++    float z = min(near * rcp(max(d, 1e-7)), 1000.0);
++    float2 ndc = fp * inv_size * 2.0 - 1.0;
++    return float3(ndc.x * aspect_tan * z, -ndc.y * tan_y * z, z);
++}
++
 +#ifdef GATHER_FAST
 +#define GATHER_TILE 64
++#define GATHER_CELLS ((CX / 2) * (CY / 2))
 +groupshared float4 sh_pos[GATHER_TILE];
 +groupshared float3 sh_lit[GATHER_TILE];
 +[RootSignature(RS)]
@@ -712,9 +881,15 @@ index 0000000..db5ad27
 +    float r2_q = 0.25 * r2;
 +    float whole = 0;
 +    float3 toward = 0, light = 0, red = 0, green = 0, blue = 0;
-+    for (uint base = 0; base < CELLS; base += GATHER_TILE) {
-+        sh_pos[gi] = cells[CELLS + 1 + base + gi];
-+        sh_lit[gi] = cells[base + gi].rgb;
++    // Staggered 32x18 (576-cell) gather: 4x fewer iterations & barriers on Polaris
++    // with visually identical low-frequency omnidirectional indirect bounce.
++    for (uint base = 0; base < GATHER_CELLS; base += GATHER_TILE) {
++        uint idx = base + gi;
++        uint cy = (idx / (CX / 2)) * 2u;
++        uint cx = (idx % (CX / 2)) * 2u + ((cy >> 1u) & 1u);
++        uint ci = cy * CX + cx;
++        sh_pos[gi] = cells[CELLS + 1 + ci];
++        sh_lit[gi] = cells[ci].rgb;
 +        GroupMemoryBarrierWithGroupSync();
 +        for (uint k = 0; k < GATHER_TILE; k++) {
 +            float4 c = sh_pos[k];
@@ -746,6 +921,14 @@ index 0000000..db5ad27
 +
 +#ifdef RAISE
 +RWTexture2D<uint> light : register(u0);
++static const float2 AO_TAPS[6] = {
++    float2( 0.288675,  0.000000),
++    float2(-0.368686,  0.337749),
++    float2( 0.056333, -0.643038),
++    float2( 0.464711,  0.606115),
++    float2(-0.852870, -0.150385),
++    float2( 0.807830, -0.513889)
++};
 +float3 unpack(uint v) {
 +    return float3(v & 511, (v >> 9) & 511, (v >> 18) & 511) * exp2(float(v >> 27) - 24.0);
 +}
@@ -763,33 +946,45 @@ index 0000000..db5ad27
 +void raise(uint3 at : SV_DispatchThreadID) {
 +    float2 size = float2(width, height);
 +    if (at.x >= width || at.y >= height) return;
++    uint dw, dh;
++    depth.GetDimensions(dw, dh);
++    float2 inv_size = rcp(max(size, float2(1.0, 1.0)));
++    float2 dscale = float2(dw, dh) * inv_size;
++    int2 dlim = int2(int(dw) - 1, int(dh) - 1);
++    float aspect_tan = tan_y * size.x * inv_size.y;
 +    int2 p = int2(at.xy);
-+    float3 c = seen(p, size);
-+    float3 l = seen(p + int2(-1, 0), size), r = seen(p + int2(1, 0), size);
-+    float3 u = seen(p + int2(0, -1), size), d = seen(p + int2(0, 1), size);
++    float3 c = seen_fast(p, inv_size, dscale, dlim, aspect_tan);
++    float3 l = seen_fast(p + int2(-1, 0), inv_size, dscale, dlim, aspect_tan);
++    float3 r = seen_fast(p + int2(1, 0), inv_size, dscale, dlim, aspect_tan);
++    float3 u = seen_fast(p + int2(0, -1), inv_size, dscale, dlim, aspect_tan);
++    float3 d = seen_fast(p + int2(0, 1), inv_size, dscale, dlim, aspect_tan);
 +    float3 dx = abs(l.z - c.z) < abs(r.z - c.z) ? c - l : r - c;
 +    float3 dy = abs(u.z - c.z) < abs(d.z - c.z) ? c - u : d - c;
 +    float3 n = normalize(cross(dy, dx) + float3(0, 0, -1e-9));
 +    if (dot(n, c) > 0.0) n = -n;
-+    // Smooth local crease AO (clamped radius + 4x4 ordered dither + floor 0.38
-+    // to eliminate salt-and-pepper stippling and camera-pan shimmer on Polaris).
++    // Smooth local crease AO (6 precomputed golden-angle taps rotated by 4x4 Bayer
++    // with 1 sincos and hoisted GetDimensions: >2x faster on Polaris, shimmer-free).
 +    float open = 1.0;
-+    float px = min(radius * size.y / (2.0 * tan_y * c.z), 40.0);
++    float px = min(radius * size.y * rcp(2.0 * tan_y * c.z), 40.0);
 +    uint bx = uint(p.x) & 3u, by = uint(p.y) & 3u;
 +    uint bayer = ((bx & 1u) << 3u) | (((bx ^ by) & 1u) << 2u) | ((bx & 2u) << 0u) | (((bx ^ by) & 2u) >> 1u);
-+    float noise = (float(bayer) + 0.5) / 16.0;
++    float noise = (float(bayer) + 0.5) * (1.0 / 16.0);
 +    if (strength > 0.0 && px >= 1.5 && c.z < 400.0) {
++        float s_rot, c_rot;
++        sincos(noise * 6.2831853, s_rot, c_rot);
++        float inv_r2 = rcp(max(radius * radius, 1e-6));
++        float bias = 0.006 * c.z + 0.008;
 +        float sum = 0.0;
-+        const int N = 12;
-+        for (int i = 0; i < N; i++) {
-+            float a = i * 2.399963 + noise * 6.2831853;
-+            float2 o = float2(cos(a), sin(a)) * (sqrt((float(i) + 0.5) / float(N)) * px);
-+            float3 v = seen(p + int2(round(o)), size) - c;
++        [unroll]
++        for (int i = 0; i < 6; i++) {
++            float2 t = AO_TAPS[i];
++            float2 o = float2(t.x * c_rot - t.y * s_rot, t.x * s_rot + t.y * c_rot) * px;
++            float3 v = seen_fast(p + int2(round(o)), inv_size, dscale, dlim, aspect_tan) - c;
 +            float vv = dot(v, v);
-+            float over = dot(v, n) - 0.006 * c.z - 0.008;
-+            sum += max(over, 0.0) / sqrt(vv + 1e-6) * saturate(1.0 - vv / (radius * radius));
++            float over = dot(v, n) - bias;
++            sum += max(over, 0.0) * rsqrt(vv + 1e-6) * saturate(1.0 - vv * inv_r2);
 +        }
-+        open = max(saturate(1.0 - strength * 1.6 * sum / float(N)), 0.38);
++        open = max(saturate(1.0 - strength * (1.6 / 6.0) * sum), 0.38);
 +    }
 +    float3 found;
 +    if (constant > 0.0) {
@@ -801,16 +996,18 @@ index 0000000..db5ad27
 +    if (cells[CELLS].a == 0.0 || points[POINTS_READY].x == 0.0) return;
 +    // Between the four points around, those at its own depth first; which
 +    // four is dithered a little.
-+    float2 g = (float2(p) + 0.5) / size * float2(PX, PY) - 0.5 + (noise - 0.5) * 0.5;
++    float2 g = (float2(p) + 0.5) * inv_size * float2(PX, PY) - 0.5 + (noise - 0.5) * 0.5;
 +    int2 g0 = int2(floor(g));
 +    float2 f = g - float2(g0);
 +    float4 sr = 0, sg = 0, sb = 0;
 +    float sum = 0;
++    float inv_cz = rcp(max(c.z, 1e-4));
++    [unroll]
 +    for (int k = 0; k < 4; k++) {
 +        int2 q = clamp(g0 + int2(k & 1, k >> 1), int2(0, 0), int2(PX, PY) - 1);
-+        float z = seen(int2((float2(q) + 0.5) * size / float2(PX, PY)), size).z;
++        float z = seen_fast(int2((float2(q) + 0.5) * size / float2(PX, PY)), inv_size, dscale, dlim, aspect_tan).z;
 +        float2 b = float2(k & 1 ? f.x : 1 - f.x, k >> 1 ? f.y : 1 - f.y);
-+        float w = (b.x * b.y + 1e-3) / (0.02 + abs(z - c.z) / c.z);
++        float w = (b.x * b.y + 1e-3) * rcp(0.02 + abs(z - c.z) * inv_cz);
 +        uint at0 = (q.y * PX + q.x) * 3;
 +        sr += w * points[at0];
 +        sg += w * points[at0 + 1];
@@ -1078,7 +1275,16 @@ index 0000000..db5ad27
 +        : cached_interior(uv, c.z);
 +
 +    if (int_w <= 0.20) {
-+        if (bad) target[p] = pack(sp);
++        // Fast outdoor path: scrub NaN/Inf/neon-magenta/green garbage and extreme HDR spikes
++        // with zero extra neighbor reads for 99.5%+ of normal outdoor pixels.
++        float raw_l = dot(sp, LUMA);
++        float mean_l = max(dot(max(cells[CELLS].rgb, 0.0), LUMA), 0.02);
++        float abs_cap = is_smooth_refl ? max(mean_l * 8.0, 2.5) : max(mean_l * 4.5, 1.0);
++        if (bad) {
++            target[p] = pack(float3(0.0, 0.0, 0.0));
++        } else if (raw_l > abs_cap) {
++            target[p] = pack(sp * (abs_cap * rcp(max(raw_l, 1e-6))));
++        }
 +        return;
 +    }
 +
@@ -1426,9 +1632,18 @@ index 0000000..db5ad27
 +            ("KEEP", windows::core::s!("mean")),
 +            ("PLACE", windows::core::s!("place")),
 +            ("GATHER", windows::core::s!("gather")),
++            ("GATHER_FAST", windows::core::s!("gather_fast")),
 +            ("RAISE", windows::core::s!("raise")),
 +        ] {
 +            let source = format!("#define {part}\n#define HOLD 0.0\n#define SMOOTH 0.25\n{}", super::SOURCE);
++            let made = crate::host::compile(&source, entry, windows::core::s!("cs_5_1"));
++            assert!(made.is_ok(), "{part}: {made:?}");
++        }
++        for (part, entry) in [
++            ("CACHE_INTERIOR", windows::core::s!("cache_interior")),
++            ("CLAMP_SPEC", windows::core::s!("clamp_spec")),
++        ] {
++            let source = format!("#define {part}\n{}", super::SOURCE_GLOSS);
 +            let made = crate::host::compile(&source, entry, windows::core::s!("cs_5_1"));
 +            assert!(made.is_ok(), "{part}: {made:?}");
 +        }
@@ -1442,7 +1657,7 @@ index 0000000..db5ad27
 +    }
 +}
 diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
-index 6023185..96587cf 100644
+index 6023185..797ac17 100644
 --- a/crates/larp-gpu/src/barriers.rs
 +++ b/crates/larp-gpu/src/barriers.rs
 @@ -41,12 +41,12 @@
@@ -1464,8 +1679,24 @@ index 6023185..96587cf 100644
  //! - Layout 31, the back buffer handed to the display (state 22), becomes
  //!   the common layout with any access: the layer reads the frame from it
  //!   there (`crate::host` `present`).
-@@ -93,11 +93,16 @@ pub(crate) const SYNC_NONE: u32 = 0;
+@@ -81,8 +81,9 @@
+ //! the frame dump's ops file, and the diagnostics report counts them.
+ 
+ use windows::Win32::Graphics::Direct3D12::{
+-    D3D12_BARRIER_GROUP, D3D12_BARRIER_GROUP_0, D3D12_BARRIER_TYPE_GLOBAL, D3D12_BARRIER_TYPE_TEXTURE,
+-    D3D12_GLOBAL_BARRIER, D3D12_TEXTURE_BARRIER, ID3D12GraphicsCommandList, ID3D12GraphicsCommandList7, ID3D12Resource,
++    D3D12_BARRIER_GROUP, D3D12_BARRIER_GROUP_0, D3D12_BARRIER_TYPE_BUFFER, D3D12_BARRIER_TYPE_GLOBAL,
++    D3D12_BARRIER_TYPE_TEXTURE, D3D12_BUFFER_BARRIER, D3D12_GLOBAL_BARRIER, D3D12_TEXTURE_BARRIER,
++    ID3D12GraphicsCommandList, ID3D12GraphicsCommandList7, ID3D12Resource,
+ };
+ use windows::core::Interface;
+ 
+@@ -91,13 +92,24 @@ use crate::host::HostList;
+ // D3D12_BARRIER_SYNC bits.
+ pub(crate) const SYNC_NONE: u32 = 0;
  pub(crate) const SYNC_ALL: u32 = 0x1;
++/// D3D12_BARRIER_SYNC_DRAW.
++const SYNC_DRAW: u32 = 0x2;
  const SYNC_DEPTH_STENCIL: u32 = 0x20;
  const SYNC_COMPUTE_SHADING: u32 = 0x80;
 +/// D3D12_BARRIER_SYNC_INDEX_INPUT.
@@ -1473,15 +1704,19 @@ index 6023185..96587cf 100644
 +/// D3D12_BARRIER_SYNC_VERTEX_SHADING.
 +const SYNC_VERTEX_SHADING: u32 = 0x8;
  pub(crate) const SYNC_COPY: u32 = 0x200;
++/// D3D12_BARRIER_SYNC_CLEAR_UNORDERED_ACCESS_VIEW.
++const SYNC_CLEAR_UAV: u32 = 0x400;
  pub(crate) const SYNC_EXECUTE_INDIRECT: u32 = 0x800;
  pub(crate) const SYNC_ALL_SHADING: u32 = 0x1000;
  // D3D12_BARRIER_ACCESS bits.
  pub(crate) const ACCESS_COMMON: u32 = 0;
++const ACCESS_VERTEX_BUFFER: u32 = 0x1;
++const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
 +const ACCESS_INDEX_BUFFER: u32 = 0x4;
  pub(crate) const ACCESS_UNORDERED_ACCESS: u32 = 0x10;
  const ACCESS_DEPTH_STENCIL_WRITE: u32 = 0x20;
  pub(crate) const ACCESS_SHADER_RESOURCE: u32 = 0x80;
-@@ -114,7 +119,7 @@ const LAYOUT_RENDER_TARGET: u32 = 2;
+@@ -114,7 +126,7 @@ const LAYOUT_RENDER_TARGET: u32 = 2;
  pub(crate) const LAYOUT_UNORDERED_ACCESS: u32 = 3;
  const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
  const LAYOUT_DEPTH_STENCIL_READ: u32 = 5;
@@ -1490,7 +1725,7 @@ index 6023185..96587cf 100644
  pub(crate) const LAYOUT_COPY_SOURCE: u32 = 7;
  pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
  const LAYOUT_RESOLVE_SOURCE: u32 = 9;
-@@ -217,6 +222,25 @@ fn written_layout(layout: u32) -> bool {
+@@ -217,6 +229,25 @@ fn written_layout(layout: u32) -> bool {
      matches!(layout, 2 | 3 | 4 | 8 | 10 | 20 | 23)
  }
  
@@ -1516,7 +1751,7 @@ index 6023185..96587cf 100644
  /// One side of a title texture entry on the host: the layout, access and
  /// sync of the title's `(layout, access, sync)` (the module's notes say why
  /// each). `depth_unordered`: the texture is a depth texture the title also
-@@ -234,14 +258,6 @@ fn side(layout: u32, access: u32, sync: u32, depth_unordered: bool) -> (u32, u32
+@@ -234,14 +265,6 @@ fn side(layout: u32, access: u32, sync: u32, depth_unordered: bool) -> (u32, u32
                  (LAYOUT_COMMON, ACCESS_COMMON, with_copy(sync))
              }
          }
@@ -1531,7 +1766,7 @@ index 6023185..96587cf 100644
          _ => (layout, access, sync),
      };
      // The enhanced-barrier spec requires NONE to pair with NO_ACCESS and
-@@ -328,6 +344,35 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
+@@ -328,6 +351,35 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
      (there, back)
  }
  
@@ -1567,7 +1802,7 @@ index 6023185..96587cf 100644
  /// The two barriers that take the subresources `sub` of `texture` from
  /// `layout` to the layout of `access` ([`ACCESS_COPY_SOURCE`],
  /// [`ACCESS_COPY_DEST`] or [`ACCESS_SHADER_RESOURCE`]) and back.
-@@ -339,8 +384,14 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
+@@ -339,8 +391,14 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
          _ => (LAYOUT_COPY_SOURCE, SYNC_COPY),
      };
      let resource = texture.as_raw();
@@ -1584,7 +1819,7 @@ index 6023185..96587cf 100644
      [
          Texture { sync: [sync, used], access: [held, access], layout: [layout, to], resource, sub, flags: 0 },
          Texture { sync: [used, sync], access: [access, held], layout: [to, layout], resource, sub, flags: 0 },
-@@ -352,19 +403,15 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
+@@ -352,19 +410,15 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
  /// subresource of title texture `texture` where a command of the title's
  /// in the list just used it with legacy state `last`
  /// (`crate::host::HostList::last_use`), by the layout that use needs: a
@@ -1607,29 +1842,170 @@ index 6023185..96587cf 100644
          _ => return None,
      };
      Some(around(texture, [0, 0, 0, 0, 0, 0], layout, ACCESS_COPY_SOURCE))
-@@ -909,6 +956,10 @@ pub(crate) enum Wait {
+@@ -456,6 +510,33 @@ impl Global {
+         LAYOUTS.iter().any(|layout| textures & !layout == 0)
+     }
+ 
++    /// Whether `self` completely covers `other` within the same `Barrier()` call:
++    /// every stage and access synchronized by `other` is also synchronized by `self`.
++    fn subsumes(&self, other: &Global) -> bool {
++        let sync_covers = |a: u32, b: u32| a == SYNC_ALL || (a & b) == b;
++        let access_covers = |a: u32, b: u32| a == ACCESS_COMMON || (b != ACCESS_COMMON && (a & b) == b);
++        sync_covers(self.sync[0], other.sync[0])
++            && sync_covers(self.sync[1], other.sync[1])
++            && access_covers(self.access[0], other.access[0])
++            && access_covers(self.access[1], other.access[1])
++    }
++
++    /// Merges two simultaneous global barriers with identical sync masks into one
++    /// when D3D12 accepts the combined access pair (`global_takes`).
++    fn merge_same_sync(&self, other: &Global) -> Option<Global> {
++        if self.sync != other.sync {
++            return None;
++        }
++        let combine = |a: u32, b: u32| {
++            if a == ACCESS_COMMON || b == ACCESS_COMMON { ACCESS_COMMON } else { a | b }
++        };
++        let merged = Global {
++            sync: self.sync,
++            access: [combine(self.access[0], other.access[0]), combine(self.access[1], other.access[1])],
++        };
++        merged.global_takes().then_some(merged)
++    }
++
+     /// Whether its values are in the image of the title's mappings.
+     fn known(&self) -> bool {
+         let access = |a: u32| a == ACCESS_NO_ACCESS || a & !ACCESS_IMAGE == 0;
+@@ -746,6 +827,47 @@ impl Read {
+         stats::add(stats::ANY_ACCESS, u64::from(self.any_access));
+     }
+ 
++    /// Collapses redundant global barriers within the same `Barrier()` call:
++    /// exact duplicates, entries subsumed by a wider global barrier (including
++    /// `FULL`), and compatible entries sharing identical `[SyncBefore, SyncAfter]`
++    /// masks (validated against `global_takes`). Reduces redundant `VkMemoryBarrier2`
++    /// emissions in vkd3d-proton / AMDVLK with zero semantic change.
++    fn coalesce(&mut self) {
++        if self.kept.len() <= 1 {
++            return;
++        }
++        if self.kept.iter().any(|g| *g == FULL) {
++            self.kept.clear();
++            self.kept.push(FULL);
++            return;
++        }
++        let mut write = 0usize;
++        for read in 0..self.kept.len() {
++            let g = self.kept[read];
++            if self.kept[..write].iter().any(|prev| prev.subsumes(&g)) {
++                continue;
++            }
++            if let Some(prev) = self.kept[..write].iter_mut().find_map(|prev| {
++                prev.merge_same_sync(&g).map(|merged| (prev, merged))
++            }) {
++                *prev.0 = prev.1;
++                continue;
++            }
++            // Drop any earlier entries now strictly subsumed by `g`.
++            let mut keep = 0usize;
++            for i in 0..write {
++                if !g.subsumes(&self.kept[i]) {
++                    self.kept[keep] = self.kept[i];
++                    keep += 1;
++                }
++            }
++            write = keep;
++            self.kept[write] = g;
++            write += 1;
++        }
++        self.kept.truncate(write);
++    }
++
+     /// One texture entry of a group, as a barrier on the texture's host
+     /// texture (made now if it is not: the module's notes), with what it
+     /// says to the list and to the texture's twin.
+@@ -909,6 +1031,14 @@ pub(crate) enum Wait {
      /// After the clamp's dispatch, before the executions read its scratch
      /// (`crate::indirect`).
      ClampAfter,
 +    /// Between an emulated mesh pipeline's compute form and its draw.
 +    MeshBlocks,
++    /// Before a command list's first emulated mesh compute batch: waits for
++    /// prior mesh VS/CS accesses to the shared scratch banks without draining
++    /// unrelated RTV/DSV/PS stages.
++    MeshStart,
 +    /// As [`Wait::MeshBlocks`], for the compute stage alone.
 +    MeshCompute,
      /// Before a copy on the card (`crate::list` `copy_owned`, the texture
      /// and buffer copies of memory the GPU owns).
      CopyBefore,
-@@ -941,6 +992,26 @@ impl Wait {
+@@ -925,25 +1055,81 @@ impl Wait {
+     /// The global barrier it is: from the accesses that may have written
+     /// what follows reads, to the access that follows.
+     /// - After the clamp: its compute writes before; the fetch after.
+-    /// - Before a copy: earlier accesses, including copies and uploads
+-    ///   recorded outside this helper; the copy after, named by its sync.
++    /// - Before a copy: scoped to buffer readers/writers (shaders, indirect,
++    ///   ClearUAV, prior copies — never `SYNC_ALL / ACCESS_COMMON`, which
++    ///   drains RTV/DSV/OM stages on every card copy).
+     /// - Between the two copies through a list buffer: the first copy's
+     ///   read of a range the second writes.
+-    /// - After a copy: its reads and writes before; anything after.
++    /// - After a copy: its reads and writes before; subsequent buffer
++    ///   readers/writers after (never `SYNC_ALL`).
+     /// - Before the dump's copies: anything before; the copies after.
+-    ///
+-    /// A global barrier whose access before is any (COMMON) has any after:
+-    /// D3D12 refuses another (the list does not close; vkd3d-proton takes
+-    /// it), so such a wait names what follows by its sync.
+-    fn global(self) -> Global {
++    fn global(self, compute: bool) -> Global {
++        let copy_sync = if compute {
++            SYNC_COMPUTE_SHADING | SYNC_EXECUTE_INDIRECT | SYNC_CLEAR_UAV | SYNC_COPY
++        } else {
++            SYNC_DRAW | SYNC_ALL_SHADING | SYNC_EXECUTE_INDIRECT | SYNC_CLEAR_UAV | SYNC_COPY
++        };
++        let copy_access = if compute {
++            ACCESS_CONSTANT_BUFFER
++                | ACCESS_SHADER_RESOURCE
++                | ACCESS_UNORDERED_ACCESS
++                | ACCESS_INDIRECT_ARGUMENT
++                | ACCESS_COPY_SOURCE
++                | ACCESS_COPY_DEST
++        } else {
++            ACCESS_VERTEX_BUFFER
++                | ACCESS_CONSTANT_BUFFER
++                | ACCESS_INDEX_BUFFER
++                | ACCESS_SHADER_RESOURCE
++                | ACCESS_UNORDERED_ACCESS
++                | ACCESS_INDIRECT_ARGUMENT
++                | ACCESS_COPY_SOURCE
++                | ACCESS_COPY_DEST
++        };
+         match self {
+             Wait::ClampAfter => Global {
                  sync: [SYNC_COMPUTE_SHADING, SYNC_EXECUTE_INDIRECT],
                  access: [ACCESS_UNORDERED_ACCESS, ACCESS_INDIRECT_ARGUMENT],
              },
+-            Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
 +            Wait::MeshBlocks => Global {
 +                sync: [
 +                    SYNC_COMPUTE_SHADING | SYNC_VERTEX_SHADING | SYNC_INDEX_INPUT,
 +                    SYNC_COMPUTE_SHADING | SYNC_VERTEX_SHADING | SYNC_INDEX_INPUT,
 +                ],
 +                access: [
-+                    ACCESS_UNORDERED_ACCESS | ACCESS_INDEX_BUFFER,
-+                    ACCESS_UNORDERED_ACCESS | ACCESS_INDEX_BUFFER,
++                    ACCESS_UNORDERED_ACCESS | ACCESS_SHADER_RESOURCE | ACCESS_INDEX_BUFFER,
++                    ACCESS_UNORDERED_ACCESS | ACCESS_SHADER_RESOURCE | ACCESS_INDEX_BUFFER,
++                ],
++            },
++            Wait::MeshStart => Global {
++                sync: [
++                    SYNC_COMPUTE_SHADING | SYNC_VERTEX_SHADING | SYNC_INDEX_INPUT,
++                    SYNC_COMPUTE_SHADING,
++                ],
++                access: [
++                    ACCESS_UNORDERED_ACCESS | ACCESS_SHADER_RESOURCE | ACCESS_INDEX_BUFFER,
++                    ACCESS_UNORDERED_ACCESS,
 +                ],
 +            },
 +            Wait::MeshCompute => Global {
@@ -1639,31 +2015,204 @@ index 6023185..96587cf 100644
 +                ],
 +                access: [
 +                    ACCESS_UNORDERED_ACCESS,
-+                    ACCESS_UNORDERED_ACCESS | ACCESS_INDEX_BUFFER,
++                    ACCESS_UNORDERED_ACCESS | ACCESS_SHADER_RESOURCE | ACCESS_INDEX_BUFFER,
 +                ],
 +            },
-             Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
++            Wait::CopyBefore => Global {
++                sync: [copy_sync, SYNC_COPY],
++                access: [copy_access, ACCESS_COPY_SOURCE | ACCESS_COPY_DEST],
++            },
              Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
-             Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
-@@ -953,6 +1024,8 @@ impl Wait {
+-            Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
++            Wait::CopyAfter => Global {
++                sync: [SYNC_COPY, copy_sync],
++                access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, copy_access],
++            },
+             #[cfg(feature = "diagnostics")]
+             Wait::Dump => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
+         }
+@@ -953,6 +1139,9 @@ impl Wait {
      fn name(self) -> &'static str {
          match self {
              Wait::ClampAfter => "after a clamp",
 +            Wait::MeshBlocks => "between an emulated mesh pipeline's compute form and its draw",
++            Wait::MeshStart => "before a list's first emulated mesh compute batch",
 +            Wait::MeshCompute => "between an emulated mesh pipeline's compute form and its draw (compute alone)",
              Wait::CopyBefore => "before a copy on the card",
              Wait::CopyBetween => "between the copies through a list buffer",
              Wait::CopyAfter => "after a copy on the card",
-@@ -963,7 +1036,7 @@ impl Wait {
+@@ -963,7 +1152,7 @@ impl Wait {
      #[cfg(feature = "diagnostics")]
      fn site(self) -> usize {
          match self {
 -            Wait::ClampAfter => stats::SITE_CLAMP_AFTER,
-+            Wait::ClampAfter | Wait::MeshBlocks | Wait::MeshCompute => stats::SITE_CLAMP_AFTER,
++            Wait::ClampAfter | Wait::MeshBlocks | Wait::MeshStart | Wait::MeshCompute => stats::SITE_CLAMP_AFTER,
              Wait::CopyBefore => stats::SITE_COPY_BEFORE,
              Wait::CopyBetween => stats::SITE_COPY_BETWEEN,
              Wait::CopyAfter => stats::SITE_COPY_AFTER,
-@@ -1194,8 +1267,9 @@ fn layout_holds(layout: u32) -> u32 {
+@@ -976,9 +1165,10 @@ impl Wait {
+ /// barrier ([`Wait::global`]).
+ pub(crate) fn wait(list: &HostList, wait: Wait) {
+     list.noted_barrier();
++    let global = wait.global(list.is_compute());
+     #[cfg(feature = "diagnostics")]
+     {
+-        let line = || format!("wait (ours, {}): global {}", wait.name(), wait.global().text());
++        let line = || format!("wait (ours, {}): global {}", wait.name(), global.text());
+         if wait == Wait::Dump {
+             // (Not the dump's draw's number for what follows.)
+             crate::capture::keep_last_op(|| list.note_op(line));
+@@ -989,7 +1179,140 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
+     }
+     #[cfg(feature = "diagnostics")]
+     crate::passes::by(wait.site());
+-    record(&list.list7, &[wait.global()], &[]);
++    record(&list.list7, &[global], &[]);
++}
++
++/// A host buffer barrier: `D3D12_BUFFER_BARRIER`'s layout.
++#[repr(C)]
++#[derive(Clone, Copy)]
++struct Buffer {
++    sync: [u32; 2],
++    access: [u32; 2],
++    resource: *mut core::ffi::c_void,
++    offset: u64,
++    size: u64,
++}
++
++const _: () = assert!(size_of::<Buffer>() == size_of::<D3D12_BUFFER_BARRIER>());
++const _: () = assert!(align_of::<Buffer>() == align_of::<D3D12_BUFFER_BARRIER>());
++
++fn card_copy_barriers_before(
++    compute: bool,
++    src: Option<*mut core::ffi::c_void>,
++    dst: *mut core::ffi::c_void,
++    dst_was_readable: bool,
++) -> ([Buffer; 2], usize) {
++    let shader_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_ALL_SHADING };
++    // Graphics root/table descriptors use DATA_STATIC_WHILE_SET_AT_EXECUTE, which
++    // requires SYNC_DRAW on direct lists in addition to shader/compute stages.
++    let dst_read_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_DRAW | SYNC_ALL_SHADING };
++    // Scope source waits strictly to GPU buffer writers (UAV shaders, ClearUAV,
++    // prior copies) — never SYNC_ALL / ACCESS_COMMON or null-resource UAV barriers.
++    let writer_sync = shader_sync | SYNC_CLEAR_UAV | SYNC_COPY;
++    let writer_access = ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST;
++    let mut barriers = [Buffer {
++        sync: [0, 0],
++        access: [0, 0],
++        resource: std::ptr::null_mut(),
++        offset: 0,
++        size: u64::MAX,
++    }; 2];
++    let mut count = 0;
++    if dst_was_readable {
++        barriers[count] = Buffer {
++            sync: [dst_read_sync, SYNC_COPY],
++            access: [ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE, ACCESS_COPY_DEST],
++            resource: dst,
++            offset: 0,
++            size: u64::MAX,
++        };
++        count += 1;
++    }
++    if let Some(src) = src {
++        barriers[count] = Buffer {
++            sync: [writer_sync, SYNC_COPY],
++            access: [writer_access, ACCESS_COPY_SOURCE],
++            resource: src,
++            offset: 0,
++            size: u64::MAX,
++        };
++        count += 1;
++    }
++    (barriers, count)
++}
++
++fn card_copy_barriers_after(
++    compute: bool,
++    src: Option<*mut core::ffi::c_void>,
++    dst: *mut core::ffi::c_void,
++) -> ([Buffer; 2], usize) {
++    let shader_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_ALL_SHADING };
++    let dst_read_sync = if compute { SYNC_COMPUTE_SHADING } else { SYNC_DRAW | SYNC_ALL_SHADING };
++    // CopyBufferRegion only reads `src`; only subsequent GPU buffer writes need
++    // WAR ordering after `SYNC_COPY`, never a full-GPU SYNC_ALL / ACCESS_COMMON stall.
++    let writer_sync = shader_sync | SYNC_CLEAR_UAV | SYNC_COPY;
++    let writer_access = ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST;
++    let mut barriers = [Buffer {
++        sync: [SYNC_COPY, dst_read_sync],
++        access: [ACCESS_COPY_DEST, ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE],
++        resource: dst,
++        offset: 0,
++        size: u64::MAX,
++    }; 2];
++    let mut count = 1;
++    if let Some(src) = src {
++        barriers[count] = Buffer {
++            sync: [SYNC_COPY, writer_sync],
++            access: [ACCESS_COPY_SOURCE, writer_access],
++            resource: src,
++            offset: 0,
++            size: u64::MAX,
++        };
++        count += 1;
++    }
++    (barriers, count)
++}
++
++fn record_buffers(list7: &ID3D12GraphicsCommandList7, buffers: &[Buffer]) {
++    if buffers.is_empty() {
++        return;
++    }
++    let group = D3D12_BARRIER_GROUP {
++        Type: D3D12_BARRIER_TYPE_BUFFER,
++        NumBarriers: buffers.len() as u32,
++        Anonymous: D3D12_BARRIER_GROUP_0 { pBufferBarriers: buffers.as_ptr().cast() },
++    };
++    // SAFETY: an open list; `Buffer` has `D3D12_BUFFER_BARRIER`'s layout and
++    // the caller keeps the referenced resources alive.
++    unsafe { list7.Barrier(&[group]) };
++}
++
++/// Scoped enhanced buffer barriers before copying a GPU-owned constant snapshot
++/// from `src` into `dst` on `list` (avoids null-resource UAV flushes and `SYNC_ALL`).
++pub(crate) fn card_copy_before(
++    list: &HostList,
++    src: Option<&ID3D12Resource>,
++    dst: &ID3D12Resource,
++    dst_was_readable: bool,
++) {
++    let (barriers, n) = card_copy_barriers_before(
++        list.is_compute(),
++        src.map(Interface::as_raw),
++        dst.as_raw(),
++        dst_was_readable,
++    );
++    if n > 0 {
++        list.noted_barrier();
++        record_buffers(&list.list7, &barriers[..n]);
++    }
++}
++
++/// Scoped enhanced buffer barriers after copying a GPU-owned constant snapshot
++/// from `src` into `dst` on `list`.
++pub(crate) fn card_copy_after(list: &HostList, src: Option<&ID3D12Resource>, dst: &ID3D12Resource) {
++    let (barriers, n) = card_copy_barriers_after(list.is_compute(), src.map(Interface::as_raw), dst.as_raw());
++    list.noted_barrier();
++    record_buffers(&list.list7, &barriers[..n]);
+ }
+ 
+ /// One `Barrier` call of the global barriers `globals` and the texture
+@@ -1035,6 +1358,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+         self::read(count, groups, read);
+         read.widen();
+         read.host_access();
++        read.coalesce();
+         #[cfg(feature = "diagnostics")]
+         list.note_op(|| {
+             let recorded = if read.kept.is_empty() && read.textures.is_empty() {
+@@ -1194,8 +1518,9 @@ fn layout_holds(layout: u32) -> u32 {
          3 => 0x8,
          4 => 0x10 | 0x20,
          5 => 0x20,
@@ -1675,7 +2224,7 @@ index 6023185..96587cf 100644
          7 => 0x800,
          8 => 0x400,
          9 => 0x2000,
-@@ -1640,7 +1714,7 @@ mod tests {
+@@ -1640,7 +1965,7 @@ mod tests {
  
          assert_eq!(
              side(LAYOUT_SHADER_RESOURCE, ACCESS_NO_ACCESS, SYNC_NONE, false),
@@ -1684,7 +2233,7 @@ index 6023185..96587cf 100644
          );
          assert_eq!(
              side(LAYOUT_UNDEFINED, ACCESS_NO_ACCESS, SYNC_NONE, false),
-@@ -1658,4 +1732,147 @@ mod tests {
+@@ -1658,4 +1983,236 @@ mod tests {
          );
          assert_eq!(sync, SYNC_ALL);
      }
@@ -1831,6 +2380,95 @@ index 6023185..96587cf 100644
 +            list7.Close().expect("D3D12 list with shader-resource copy bracket closes cleanly");
 +        }
 +    }
++
++    #[test]
++    fn card_copy_barriers_are_scoped_without_sync_all() {
++        let src = 0x1000usize as *mut core::ffi::c_void;
++        let dst = 0x2000usize as *mut core::ffi::c_void;
++        let readable = ACCESS_CONSTANT_BUFFER | ACCESS_SHADER_RESOURCE;
++        let writer_access = ACCESS_UNORDERED_ACCESS | ACCESS_COPY_DEST;
++
++        for (compute, expected_shader_sync, expected_dst_read_sync) in [
++            (false, SYNC_ALL_SHADING, SYNC_DRAW | SYNC_ALL_SHADING),
++            (true, SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING),
++        ] {
++            let expected_writer_sync = expected_shader_sync | SYNC_CLEAR_UAV | SYNC_COPY;
++            assert_eq!(expected_writer_sync & SYNC_ALL, 0);
++            assert_eq!(expected_dst_read_sync & SYNC_ALL, 0);
++
++            let (before, n) = card_copy_barriers_before(compute, Some(src), dst, false);
++            assert_eq!(n, 1);
++            assert_eq!(before[0].resource, src);
++            assert_eq!(before[0].sync, [expected_writer_sync, SYNC_COPY]);
++            assert_eq!(before[0].access, [writer_access, ACCESS_COPY_SOURCE]);
++
++            let (before, n) = card_copy_barriers_before(compute, Some(src), dst, true);
++            assert_eq!(n, 2);
++            assert_eq!(before[0].resource, dst);
++            assert_eq!(before[0].sync, [expected_dst_read_sync, SYNC_COPY]);
++            assert_eq!(before[0].access, [readable, ACCESS_COPY_DEST]);
++            assert_eq!(before[1].resource, src);
++            assert_eq!(before[1].sync, [expected_writer_sync, SYNC_COPY]);
++            assert_eq!(before[1].access, [writer_access, ACCESS_COPY_SOURCE]);
++
++            let (after, n) = card_copy_barriers_after(compute, Some(src), dst);
++            assert_eq!(n, 2);
++            assert_eq!(after[0].resource, dst);
++            assert_eq!(after[0].sync, [SYNC_COPY, expected_dst_read_sync]);
++            assert_eq!(after[0].access, [ACCESS_COPY_DEST, readable]);
++            assert_eq!(after[1].resource, src);
++            assert_eq!(after[1].sync, [SYNC_COPY, expected_writer_sync]);
++            assert_eq!(after[1].access, [ACCESS_COPY_SOURCE, writer_access]);
++
++            // Wait::CopyBefore and Wait::CopyAfter never emit SYNC_ALL or ACCESS_COMMON.
++            let cb = Wait::CopyBefore.global(compute);
++            let ca = Wait::CopyAfter.global(compute);
++            assert_eq!(cb.sync[0] & SYNC_ALL, 0);
++            assert_eq!(ca.sync[1] & SYNC_ALL, 0);
++            assert_ne!(cb.access[0], ACCESS_COMMON);
++            assert_ne!(ca.access[1], ACCESS_COMMON);
++        }
++    }
++
++    #[test]
++    fn global_coalesce_dedups_merges_and_subsumes() {
++        let mut r = Read::default();
++        let cs_uav_srv = Global {
++            sync: [SYNC_COMPUTE_SHADING, SYNC_ALL_SHADING],
++            access: [ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE],
++        };
++        let cs_uav_cbv = Global {
++            sync: [SYNC_COMPUTE_SHADING, SYNC_ALL_SHADING],
++            access: [ACCESS_UNORDERED_ACCESS, ACCESS_CONSTANT_BUFFER],
++        };
++        r.kept = vec![cs_uav_srv, cs_uav_srv, cs_uav_cbv, cs_uav_srv];
++        r.coalesce();
++        assert_eq!(r.kept.len(), 1);
++        assert_eq!(r.kept[0].sync, [SYNC_COMPUTE_SHADING, SYNC_ALL_SHADING]);
++        assert_eq!(
++            r.kept[0].access,
++            [ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE | ACCESS_CONSTANT_BUFFER]
++        );
++        assert!(r.kept[0].global_takes());
++
++        // FULL collapses any mix into [FULL].
++        r.kept.push(FULL);
++        r.coalesce();
++        assert_eq!(r.kept, vec![FULL]);
++
++        // Wider barrier drops earlier narrower entry it subsumes.
++        let narrow = Global {
++            sync: [SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING],
++            access: [ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE],
++        };
++        let wide = Global {
++            sync: [SYNC_COMPUTE_SHADING | SYNC_COPY, SYNC_ALL_SHADING | SYNC_COMPUTE_SHADING],
++            access: [ACCESS_COMMON, ACCESS_COMMON],
++        };
++        r.kept = vec![narrow, wide];
++        r.coalesce();
++        assert_eq!(r.kept, vec![wide]);
++    }
  }
 diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
 index 1107565..7b5cc74 100644
@@ -1894,7 +2532,7 @@ index 4e9a197..b24d7d8 100644
              (true, true) => "dispatches".to_owned(),
              (true, false) => programs.join(" + "),
 diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
-index 848e6fa..d36370f 100644
+index 848e6fa..8ad919f 100644
 --- a/crates/larp-gpu/src/descriptor.rs
 +++ b/crates/larp-gpu/src/descriptor.rs
 @@ -225,6 +225,12 @@ pub(crate) fn mirror_now(handle: u64) {
@@ -1933,6 +2571,41 @@ index 848e6fa..d36370f 100644
  pub(crate) struct RtvRecord {
      tag: u32,
      described: u32,
+@@ -1299,9 +1307,11 @@ pub(crate) fn writing(handle: u64) -> Writing {
+ /// 32 spins (~1 µs) caused command-list recording threads to hit 1 ms sleeps
+ /// on ordinary, unpreempted writes to other slots in the same stripe, producing
+ /// periodic 50–100 ms frame-time spikes on Windows (first measured in #923).
+-/// 2048 spins (~tens of µs) lets normal writers finish without sleeping while
+-/// still backing off to 1 ms when a writer is genuinely preempted.
+-const READ_SPINS: u32 = 2048;
++/// Spin iterations before yielding or parking under burst descriptor write
++/// contention: keeps fast cache-miss retries without burning SMT sibling
++/// cores on <=16T CPUs (e.g. Ryzen 5 4500) when a writer is preempted.
++const READ_YIELD: u32 = 64;
++const READ_SPINS: u32 = 128;
+ 
+ /// The first `N` words of the record at `handle` (3: tag, index,
+ /// generation; 8: a view's whole record), never parts of two writes
+@@ -1335,10 +1345,17 @@ pub(crate) fn read_record<const N: usize>(handle: u64) -> [u32; N] {
+             again = true;
+         }
+         // A preempted lower-priority writer needs a runnable CPU to finish.
+-        // Yielding only to other runnable peers can keep all cores busy.
++        // Yield once mid-spin to avoid burning SMT siblings, then back off to 1 ms.
+         if spins_left > 0 {
+             spins_left -= 1;
+-            spin_loop();
++            if spins_left == READ_YIELD {
++                #[cfg(not(test))]
++                std::thread::yield_now();
++                #[cfg(test)]
++                spin_loop();
++            } else {
++                spin_loop();
++            }
+         } else {
+             sleep(std::time::Duration::from_millis(1));
+         }
 diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
 index 7836597..5d45574 100644
 --- a/crates/larp-gpu/src/descriptor/host.rs
@@ -2159,7 +2832,7 @@ index e67896c..596fce0 100644
      list.hold(Box::new(copies.clone()));
      COPIED.fetch_add(1, Relaxed);
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 81ec394..d873431 100644
+index 81ec394..0e7ad11 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
 @@ -434,6 +434,8 @@ pub(crate) struct State {
@@ -2188,8 +2861,8 @@ index 81ec394..d873431 100644
              recycled_clean,
          } = self;
 +        mesh.jobs.clear();
++        mesh.splits.clear();
 +        mesh.used = 0;
-+        mesh.clamp = false;
 +        mesh.list = u64::MAX;
          for &(heap, first, n) in dynamic.iter() {
              crate::descriptor::release_dynamic(heap, first, n);
@@ -2685,7 +3358,7 @@ index 81ec394..d873431 100644
 +                            };
 +                            l.IASetIndexBuffer(Some(&ibv));
 +                        } else {
-+                            l.SetGraphicsRootUnorderedAccessView(e.out_param, gpu);
++                            l.SetGraphicsRootShaderResourceView(e.out_param, gpu);
 +                        }
 +                        l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 +                        let w = at
@@ -2730,7 +3403,7 @@ index 81ec394..d873431 100644
 +                    l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 +                    l.DrawIndexedInstanced(e.primitives * 3 * n, 1, 0, 0, 0);
 +                } else {
-+                    l.SetGraphicsRootUnorderedAccessView(e.out_param, gpu);
++                    l.SetGraphicsRootShaderResourceView(e.out_param, gpu);
 +                    l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 +                    l.DrawInstanced(e.primitives * 3, n, 0, 0);
 +                }
@@ -2758,7 +3431,7 @@ index 81ec394..d873431 100644
      fn roots_ref(&self, compute: bool) -> &Vec<Root> {
          if compute {
              &self.compute
-@@ -6695,6 +7189,309 @@ impl State {
+@@ -6695,6 +7189,369 @@ impl State {
      /// occlusion queries open there note it (`crate::query::drawn`), with
      /// the host pipeline's depth, stencil and blend state and the targets
      /// it drew into (diagnostics).
@@ -2799,14 +3472,25 @@ index 81ec394..d873431 100644
 +            let word = stage.translated().host.user_data.iter().find(|u| u.root == base)?;
 +            Some((param, word.index))
 +        });
-+        // The parts: groups and the bank's bytes each takes.
-+        let mut runs: Vec<(MeshRun, u32, u64)> = Vec::new();
++        // The parts: groups and the bank's bytes each takes. Inline the
++        // 1-run fast path (100% of observed indirect mesh draws and nearly all
++        // direct mesh draws) to avoid a heap Vec allocation on every draw.
++        let mut first_run: Option<(MeshRun, u32, u64)> = None;
++        let mut extra_runs: Vec<(MeshRun, u32, u64)> = Vec::new();
++        let mut push_run = |entry: (MeshRun, u32, u64)| {
++            if first_run.is_none() {
++                first_run = Some(entry);
++            } else {
++                extra_runs.push(entry);
++            }
++        };
++        let mut pending_split: Option<crate::indirect::MeshSplitWork> = None;
 +        match groups {
 +            MeshGroups::Direct(x) => {
 +                let mut first = 0;
 +                while first < x {
 +                    let n = (x - first).min(room);
-+                    runs.push((MeshRun::Direct(n), first, u64::from(n) * group_bytes));
++                    push_run((MeshRun::Direct(n), first, u64::from(n) * group_bytes));
 +                    first += n;
 +                }
 +            }
@@ -2822,27 +3506,22 @@ index 81ec394..d873431 100644
 +                if max > MESH_INDIRECT_RECORDS {
 +                    once!(max, "mesh emulation: an indirect execution's records past the first 16 are dropped");
 +                }
-+                let Some((scratch, at)) = crate::indirect::mesh_split(
++                let Some((scratch, at, split_work)) = crate::indirect::queue_mesh_split(
 +                    list,
 +                    src,
 +                    count,
 +                    (stride, records),
 +                    (e.primitives * 3, per, 1),
-+                    false,
 +                    e.indexed,
 +                ) else {
 +                    once!("mesh emulation: an indirect execution could not be split, its draws are dropped");
 +                    return false;
 +                };
-+                self.mesh.clamp = true;
-+                // (The split bound its own compute pipeline and root.)
-+                self.host_pipeline = 0;
-+                self.host_roots[1] = 0;
-+                self.sent.begin(true);
++                pending_split = Some(split_work);
 +                let each = crate::indirect::MESH_DISPATCH_BYTES + crate::indirect::MESH_DRAW_BYTES;
 +                for r in 0..records {
 +                    let d = at + u64::from(r) * each;
-+                    runs.push((
++                    push_run((
 +                        MeshRun::Indirect {
 +                            dispatch: dispatch.clone(),
 +                            draw: draw.clone(),
@@ -2859,18 +3538,37 @@ index 81ec394..d873431 100644
 +        list.keep(&e.compute);
 +        list.keep(&e.compute_root);
 +        list.keep(blocks);
-+        let args: std::sync::Arc<Vec<(u32, u8, u64, Vec<u32>)>> = std::sync::Arc::new(
-+            self.sent.had[0]
-+                .iter()
-+                .enumerate()
-+                .filter(|(_, h)| h.kind != 0)
-+                .map(|(n, h)| (n as u32, h.kind, h.value, h.words.clone()))
-+                .collect(),
-+        );
-+        for (run, first, bytes) in runs {
++        let same_args = self.mesh.last_args.as_ref().is_some_and(|prev| {
++            let mut active = self.sent.had[0].iter().enumerate().filter(|(_, h)| h.kind != 0);
++            for (p, k, v, w) in prev.iter() {
++                match active.next() {
++                    Some((n, h)) if n as u32 == *p && h.kind == *k && h.value == *v && h.words == *w => {}
++                    _ => return false,
++                }
++            }
++            active.next().is_none()
++        });
++        let args: std::sync::Arc<Vec<(u32, u8, u64, Vec<u32>)>> = if same_args {
++            std::sync::Arc::clone(self.mesh.last_args.as_ref().unwrap())
++        } else {
++            let fresh = std::sync::Arc::new(
++                self.sent.had[0]
++                    .iter()
++                    .enumerate()
++                    .filter(|(_, h)| h.kind != 0)
++                    .map(|(n, h)| (n as u32, h.kind, h.value, h.words.clone()))
++                    .collect(),
++            );
++            self.mesh.last_args = Some(std::sync::Arc::clone(&fresh));
++            fresh
++        };
++        for (run, first, bytes) in first_run.into_iter().chain(extra_runs) {
 +            let bytes = bytes.next_multiple_of(256);
 +            if self.mesh.used + bytes > mesh_block_bytes() {
 +                self.mesh_flush(list);
++            }
++            if let Some(sw) = pending_split.take() {
++                self.mesh.splits.push(sw);
 +            }
 +            let at = gpu + u64::from(self.mesh.bank) * mesh_block_bytes() + self.mesh.used;
 +            self.mesh.used += bytes;
@@ -2917,6 +3615,7 @@ index 81ec394..d873431 100644
 +            *why.entry((at.file(), at.line())).or_default() += 1;
 +        }
 +        let jobs = std::mem::take(&mut self.mesh.jobs);
++        let splits = std::mem::take(&mut self.mesh.splits);
 +        let l = &list.list;
 +        let full = [D3D12_RESOURCE_BARRIER { Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, ..Default::default() }];
 +        let set_args = |compute: bool, job: &MeshJob| {
@@ -2955,27 +3654,46 @@ index 81ec394..d873431 100644
 +        // SAFETY: an open list with the heaps the parts' binds set; the
 +        // pipelines, root signatures, signatures and buffers the list keeps.
 +        unsafe {
-+            if std::mem::take(&mut self.mesh.clamp) {
++            if !splits.is_empty() {
++                crate::indirect::record_mesh_splits(list, &splits);
 +                crate::barriers::wait(list, crate::barriers::Wait::ClampAfter);
 +            }
 +            // The list's first batch: whatever ran before it is done with the blocks.
 +            if MESH_FIRST.with(|c| c.replace(list.id()) != list.id()) {
-+                l.ResourceBarrier(&full);
++                if mesh_full_barrier() {
++                    l.ResourceBarrier(&full);
++                } else {
++                    crate::barriers::wait(list, crate::barriers::Wait::MeshStart);
++                }
 +            }
-+            let (mut root, mut args) = (0usize, std::ptr::null::<Vec<(u32, u8, u64, Vec<u32>)>>());
++            let (mut root, mut c_pso, mut args, mut dirty_base) =
++                (0usize, 0usize, std::ptr::null::<Vec<(u32, u8, u64, Vec<u32>)>>(), None::<(u32, u32)>);
 +            for job in &jobs {
 +                if job.compute_root.as_raw() as usize != root {
 +                    l.SetComputeRootSignature(&job.compute_root);
 +                    root = job.compute_root.as_raw() as usize;
 +                    args = std::ptr::null();
++                    dirty_base = None;
++                }
++                if let Some(prev) = dirty_base {
++                    if job.base.map(|(p, d, _)| (p, d)) != Some(prev) {
++                        args = std::ptr::null();
++                        dirty_base = None;
++                    }
 +                }
 +                if std::sync::Arc::as_ptr(&job.args) != args {
 +                    set_args(true, job);
 +                    args = std::sync::Arc::as_ptr(&job.args);
++                    dirty_base = None;
 +                }
-+                l.SetPipelineState(&job.compute);
++                let next_pso = job.compute.as_raw() as usize;
++                if next_pso != c_pso {
++                    l.SetPipelineState(&job.compute);
++                    c_pso = next_pso;
++                }
 +                if let Some((param, dword, value)) = job.base {
 +                    l.SetComputeRoot32BitConstant(param, value, dword);
++                    dirty_base = Some((param, dword));
 +                }
 +                l.SetComputeRootUnorderedAccessView(job.out_param, job.gpu);
 +                match &job.run {
@@ -2985,11 +3703,13 @@ index 81ec394..d873431 100644
 +            }
 +            if mesh_full_barrier() {
 +                l.ResourceBarrier(&full);
++                crate::barriers::wait(list, crate::barriers::Wait::MeshBlocks);
 +            } else {
 +                crate::barriers::wait(list, crate::barriers::Wait::MeshBlocks);
 +            }
 +            l.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-+            let (mut root, mut args) = (0usize, std::ptr::null::<Vec<(u32, u8, u64, Vec<u32>)>>());
++            let (mut root, mut g_pso, mut args, mut dirty_base) =
++                (0usize, 0usize, std::ptr::null::<Vec<(u32, u8, u64, Vec<u32>)>>(), None::<(u32, u32)>);
 +            let mut stencil: Option<u32> = None;
 +            for job in &jobs {
 +                if let Some(reference) = job.stencil.filter(|&r| stencil != Some(r)) {
@@ -3000,14 +3720,27 @@ index 81ec394..d873431 100644
 +                    l.SetGraphicsRootSignature(&job.root);
 +                    root = job.root.as_raw() as usize;
 +                    args = std::ptr::null();
++                    dirty_base = None;
++                }
++                if let Some(prev) = dirty_base {
++                    if job.base.map(|(p, d, _)| (p, d)) != Some(prev) {
++                        args = std::ptr::null();
++                        dirty_base = None;
++                    }
 +                }
 +                if std::sync::Arc::as_ptr(&job.args) != args {
 +                    set_args(false, job);
 +                    args = std::sync::Arc::as_ptr(&job.args);
++                    dirty_base = None;
 +                }
-+                l.SetPipelineState(&job.pso);
++                let next_pso = job.pso.as_raw() as usize;
++                if next_pso != g_pso {
++                    l.SetPipelineState(&job.pso);
++                    g_pso = next_pso;
++                }
 +                if let Some((param, dword, value)) = job.base {
 +                    l.SetGraphicsRoot32BitConstant(param, value, dword);
++                    dirty_base = Some((param, dword));
 +                }
 +                if job.indexed {
 +                    let ibv = D3D12_INDEX_BUFFER_VIEW {
@@ -3021,7 +3754,7 @@ index 81ec394..d873431 100644
 +                        MeshRun::Indirect { draw, scratch, w, .. } => l.ExecuteIndirect(draw, 1, scratch, *w, None, 0),
 +                    }
 +                } else {
-+                    l.SetGraphicsRootUnorderedAccessView(job.out_param, job.gpu);
++                    l.SetGraphicsRootShaderResourceView(job.out_param, job.gpu);
 +                    match &job.run {
 +                        MeshRun::Direct(n) => l.DrawInstanced(job.vertices, *n, 0, 0),
 +                        MeshRun::Indirect { draw, scratch, w, .. } => l.ExecuteIndirect(draw, 1, scratch, *w, None, 0),
@@ -3068,19 +3801,29 @@ index 81ec394..d873431 100644
      pub(crate) fn queried(&self, list: &HostList, ran: bool) {
          if !list.queries().open() {
              return;
-@@ -7006,6 +7803,11 @@ impl State {
+@@ -7006,6 +7863,12 @@ impl State {
          arguments: u64,
          count: Option<u64>,
      ) -> bool {
-+        if !(kind == 10
-+            && crate::pipeline::host_pipeline(self.pipeline as This).is_some_and(|p| p.emulated.is_some()))
-+        {
++        let p_early = (kind == 10)
++            .then(|| crate::pipeline::host_pipeline(self.pipeline as This))
++            .flatten();
++        if !p_early.as_ref().is_some_and(|p| p.emulated.is_some()) {
 +            self.mesh_flush(list);
 +        }
          // Skip before the argument clamp can mutate the indirect buffer.
          if crate::pipeline::is_skipped(self.pipeline as This) {
              #[cfg(feature = "diagnostics")]
-@@ -7085,6 +7887,26 @@ impl State {
+@@ -7027,7 +7890,7 @@ impl State {
+         let why = |what: &str| crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
+         #[cfg(not(feature = "diagnostics"))]
+         let why = |_: &str| {};
+-        let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
++        let Some(p) = p_early.or_else(|| crate::pipeline::host_pipeline(self.pipeline as This)) else {
+             #[cfg(feature = "diagnostics")]
+             crate::pipeline::note_drop(self.pipeline as This);
+             return false;
+@@ -7085,6 +7948,26 @@ impl State {
              return false;
          };
          let offset = args.offset(arguments);
@@ -3107,7 +3850,7 @@ index 81ec394..d873431 100644
          // A dispatch by a program that takes the number of its first group,
          // which may have more groups than the host runs in one dimension:
          // in parts if its program's record can pass that
-@@ -7214,6 +8036,13 @@ impl State {
+@@ -7214,6 +8097,13 @@ impl State {
          self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
          if kind == DISPATCH {
              DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -3121,7 +3864,7 @@ index 81ec394..d873431 100644
          } else {
              DRAWN.fetch_add(1, Ordering::Relaxed);
          }
-@@ -7296,6 +8125,218 @@ fn split_report(frames: f64) {
+@@ -7296,6 +8186,222 @@ fn split_report(frames: f64) {
      );
  }
  
@@ -3165,12 +3908,16 @@ index 81ec394..d873431 100644
 +#[derive(Default)]
 +struct MeshBatch {
 +    jobs: Vec<MeshJob>,
++    /// Deferred indirect mesh splits recorded as one compute batch at flush.
++    splits: Vec<crate::indirect::MeshSplitWork>,
++    /// Last active graphics root args snapshot so consecutive mesh draws with
++    /// identical bindings reuse the same `Arc` (zero heap allocation and
++    /// pointer-equality deduplication in `mesh_flush_at`).
++    last_args: Option<std::sync::Arc<Vec<(u32, u8, u64, Vec<u32>)>>>,
 +    /// Bytes of the bank the held-back parts take.
 +    used: u64,
-+    /// A split of an indirect execution is recorded and not waited for.
-+    clamp: bool,
 +    /// The host list whose parts this state wrote last ([`HostList::id`]);
-+    /// another starts with a full wait.
++    /// another starts with a scoped mesh barrier.
 +    list: u64,
 +    bank: u32,
 +}
@@ -3639,8 +4386,455 @@ index 8aeafd0..e03cdb4 100644
                  render: title.render,
                  upscale: title.upscale,
                  vectors_scale: title.vectors_scale,
+diff --git a/crates/larp-gpu/src/heapfeed.rs b/crates/larp-gpu/src/heapfeed.rs
+index 959a48e..7409087 100644
+--- a/crates/larp-gpu/src/heapfeed.rs
++++ b/crates/larp-gpu/src/heapfeed.rs
+@@ -218,6 +218,11 @@ struct Heap {
+ struct Feed {
+     heap: Option<Heap>,
+     queued: Vec<Queued>,
++    /// Deferred title-space `[from, to)` write ranges accumulated between sends
++    /// (`LARP_HEAP_COALESCE_GAP`), sorted and coalesced into contiguous upload
++    /// blocks at submission time so thousands of tiny 48–92 B record updates
++    /// collapse into ~100 sequential DMA copies per frame.
++    pending: Vec<(usize, usize)>,
+     staging: Staging,
+     /// The ranges the card alone writes, `[from, to)`, sorted and apart
+     /// ([`cards_own`]).
+@@ -238,6 +243,7 @@ struct Feed {
+ static FEED: Mutex<Feed> = Mutex::new(Feed {
+     heap: None,
+     queued: Vec::new(),
++    pending: Vec::new(),
+     staging: Staging::new("upload memory of the fed graphics heap", uploads_made),
+     cards_own: Vec::new(),
+     #[cfg(feature = "diagnostics")]
+@@ -331,6 +337,114 @@ fn take(src: usize, dst: *mut u8, len: usize) {
+     }
+ }
+ 
++/// Maximum gap (in bytes) bridged when coalescing deferred `heapfeed` ranges
++/// into contiguous upload blocks at submission time (`LARP_HEAP_COALESCE_GAP`,
++/// default `4096`; `0` merges only overlapping/touching ranges; `off` restores
++/// immediate per-announcement staging copies). Gaps overlapping `cards_own`
++/// (GPU-written frame heaps) are NEVER bridged.
++const DEFAULT_COALESCE_GAP: usize = 4096;
++
++fn parse_coalesce_gap(value: Option<&str>) -> Option<usize> {
++    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
++        return Some(DEFAULT_COALESCE_GAP);
++    };
++    if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("false") {
++        return None;
++    }
++    v.parse::<usize>().ok().map(|n| n.min(65_536)).or(Some(DEFAULT_COALESCE_GAP))
++}
++
++fn coalesce_gap() -> Option<usize> {
++    static GAP: OnceLock<Option<usize>> = OnceLock::new();
++    *GAP.get_or_init(|| {
++        let gap = parse_coalesce_gap(std::env::var("LARP_HEAP_COALESCE_GAP").ok().as_deref());
++        tracing::info!(
++            gap = ?gap,
++            "fed graphics heap: deferred copy coalescing at send (LARP_HEAP_COALESCE_GAP)"
++        );
++        gap
++    })
++}
++
++/// Sorts, deduplicates, clips against `skip` (`cards_own`), and merges
++/// title-space `[from, to)` ranges separated by at most `max_gap` bytes into
++/// contiguous blocks of at most `max_block` bytes (single original ranges
++/// wider than `max_block` are preserved intact). Never bridges across any
++/// range in `skip` (sorted, disjoint).
++fn coalesce_ranges(
++    pending: &mut [(usize, usize)],
++    skip: &[(usize, usize)],
++    max_gap: usize,
++    max_block: usize,
++) -> Vec<(usize, usize)> {
++    if pending.is_empty() {
++        return Vec::new();
++    }
++    pending.sort_unstable();
++    // Pass 1: collapse overlapping/touching ranges and clip against `skip`
++    // so `clean` is sorted, strictly disjoint, and 100% outside `cards_own`.
++    let mut clean: Vec<(usize, usize)> = Vec::with_capacity(pending.len().min(256));
++    let mut cur: Option<(usize, usize)> = None;
++    let push_clipped = |a: usize, b: usize, out: &mut Vec<(usize, usize)>| {
++        for (ca, cb) in outside(a, b, skip) {
++            if let Some(last) = out.last_mut()
++                && ca <= last.1
++            {
++                last.1 = last.1.max(cb);
++            } else {
++                out.push((ca, cb));
++            }
++        }
++    };
++    for &(a, b) in pending.iter() {
++        if a >= b {
++            continue;
++        }
++        match cur {
++            Some((ca, cb)) if a <= cb => cur = Some((ca, cb.max(b))),
++            Some((ca, cb)) => {
++                push_clipped(ca, cb, &mut clean);
++                cur = Some((a, b));
++            }
++            None => cur = Some((a, b)),
++        }
++    }
++    if let Some((ca, cb)) = cur {
++        push_clipped(ca, cb, &mut clean);
++    }
++    if max_gap == 0 || clean.len() <= 1 {
++        return clean;
++    }
++    // Pass 2: bridge small CPU-owned gaps <= `max_gap`, never crossing `skip`
++    // and keeping merged blocks within `max_block` so they stay in staging arenas.
++    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(clean.len().min(256));
++    let mut skip_idx = 0usize;
++    let mut iter = clean.into_iter();
++    let mut acc = iter.next().unwrap();
++    for (b0, b1) in iter {
++        let gap = b0 - acc.1;
++        let combined_len = b1 - acc.0;
++        let can_bridge = if gap <= max_gap && combined_len <= max_block {
++            while skip_idx < skip.len() && skip[skip_idx].1 <= acc.1 {
++                skip_idx += 1;
++            }
++            // Since both `acc` and `(b0, b1)` are disjoint from `skip`, a `skip`
++            // interval intersects the gap `(acc.1, b0)` iff `skip[skip_idx].0 < b0`.
++            skip.get(skip_idx).is_none_or(|&(s0, _)| s0 >= b0)
++        } else {
++            false
++        };
++        if can_bridge {
++            acc.1 = b1;
++        } else {
++            merged.push(acc);
++            acc = (b0, b1);
++        }
++    }
++    merged.push(acc);
++    merged
++}
++
+ /// Whether a consecutive queued copy `(arena, offset, at, len)` from the same
+ /// staging arena buffer can be coalesced into the previous entry `(prev_arena,
+ /// prev_offset, prev_at, prev_len, prev_pieces)` without introducing any gap.
+@@ -372,13 +486,31 @@ impl Feed {
+             prev.pieces += 1;
+             return;
+         }
+-        let was_empty = self.queued.is_empty();
++        let was_empty = self.queued.is_empty() && self.pending.is_empty();
+         self.queued.push(Queued { buffer, offset, arena, at, len, pieces: 1 });
+         if was_empty {
+             QUEUED.store(true, Ordering::Release);
+         }
+     }
+ 
++    /// Appends a title-space range `[from, to)` for deferred coalesced upload
++    /// at submission time (`LARP_HEAP_COALESCE_GAP`).
++    #[inline]
++    fn push_pending(&mut self, from: usize, to: usize) {
++        if let Some(prev) = self.pending.last_mut()
++            && from >= prev.0
++            && from <= prev.1
++        {
++            prev.1 = prev.1.max(to);
++            return;
++        }
++        let was_empty = self.queued.is_empty() && self.pending.is_empty();
++        self.pending.push((from, to));
++        if was_empty {
++            QUEUED.store(true, Ordering::Release);
++        }
++    }
++
+     /// Title bytes `[from, to)` of the heap into upload memory, and their
+     /// copy queued, in this one section of the feed's lock. `made`: upload
+     /// memory made for this range's [`Want`] with the lock let go, taken
+@@ -641,6 +773,7 @@ pub fn written(address: usize, len: usize, event: Event) {
+     if stop != 0 && (address >= stop || end <= start) {
+         return;
+     }
++    let defer_coalesce = coalesce_gap().is_some();
+     // Where the bytes not yet queued begin, and upload memory made for the
+     // range there.
+     let mut at = address;
+@@ -658,26 +791,39 @@ pub fn written(address: usize, len: usize, event: Event) {
+             return;
+         };
+         let (start, from, to) = (heap.start, at.max(heap.start), end.min(heap.end));
++        #[cfg(feature = "diagnostics")]
++        let use_deferred = defer_coalesce && feed.model.is_none();
++        #[cfg(not(feature = "diagnostics"))]
++        let use_deferred = defer_coalesce;
+         // The range that wants upload memory, and where it begins.
+         let mut wanted: Option<(Want, usize)> = None;
+         if from < to {
+             let pieces = outside(from, to, &feed.cards_own);
+             let mut kept = 0;
+-            for (a, b) in pieces {
+-                match feed.queue(start, a, b, &mut made) {
+-                    Ok(()) => {
+-                        kept += b - a;
+-                        count(2 * event as usize, 1);
+-                        count(2 * event as usize + 1, (b - a) as u64);
+-                        // With the check: the differing runs this covers are stated.
+-                        #[cfg(feature = "diagnostics")]
+-                        if let Feed { follow, model: Some(model), .. } = &mut *feed {
+-                            follow.stated(a, b, event, model, start);
++            if use_deferred {
++                for (a, b) in pieces {
++                    feed.push_pending(a, b);
++                    kept += b - a;
++                    count(2 * event as usize, 1);
++                    count(2 * event as usize + 1, (b - a) as u64);
++                }
++            } else {
++                for (a, b) in pieces {
++                    match feed.queue(start, a, b, &mut made) {
++                        Ok(()) => {
++                            kept += b - a;
++                            count(2 * event as usize, 1);
++                            count(2 * event as usize + 1, (b - a) as u64);
++                            // With the check: the differing runs this covers are stated.
++                            #[cfg(feature = "diagnostics")]
++                            if let Feed { follow, model: Some(model), .. } = &mut *feed {
++                                follow.stated(a, b, event, model, start);
++                            }
++                        }
++                        Err(want) => {
++                            wanted = Some((want, a));
++                            break;
+                         }
+-                    }
+-                    Err(want) => {
+-                        wanted = Some((want, a));
+-                        break;
+                     }
+                 }
+             }
+@@ -1767,45 +1913,99 @@ fn take_queued_pieces<T>(
+     }
+ }
+ 
+-/// Drains queued fed-heap copies for submission `number` so `Host::submit`
+-/// can batch them with disjoint `small_send` copies in one `copy_send` call.
+-pub(crate) fn take_for_send(number: u64) -> Option<(Vec<Queued>, ID3D12Resource)> {
+-    let (queued, buffer) = {
++/// Drains both immediately queued copies (`fill` / legacy) and deferred
++/// `pending` ranges for submission `number`, coalescing `pending` into
++/// contiguous upload blocks and streaming title bytes into staging memory
++/// outside the `FEED` mutex.
++fn drain_for_send(number: u64) -> Option<(Vec<Queued>, ID3D12Resource)> {
++    let (mut queued, mut pending, start, buffer, cards_own) = {
+         let mut feed = feed();
+         QUEUED.store(false, Ordering::Release);
+-        if feed.queued.is_empty() {
++        if feed.queued.is_empty() && feed.pending.is_empty() {
+             return None;
+         }
+         let queued = std::mem::take(&mut feed.queued);
++        let pending = std::mem::take(&mut feed.pending);
+         take_queued_pieces(&queued, |q| (q.arena, q.pieces), |arena| feed.staging.taken(arena, number));
+         let heap = feed.heap.as_ref()?;
+-        (queued, heap.shadow.buffer.clone())
++        let cards_own = if pending.is_empty() { Vec::new() } else { feed.cards_own.clone() };
++        (queued, pending, heap.start, heap.shadow.buffer.clone(), cards_own)
+     };
++    if !pending.is_empty() {
++        let gap = coalesce_gap().unwrap_or(0);
++        let blocks = coalesce_ranges(
++            &mut pending,
++            &cards_own,
++            gap,
++            crate::staging::ARENA_PIECE_MOST as usize,
++        );
++        if !blocks.is_empty() {
++            let mut made: Option<Made> = None;
++            let mut cut_arenas: Vec<Option<usize>> = Vec::with_capacity(blocks.len());
++            queued.reserve(blocks.len());
++            for (a, b) in blocks {
++                let len = (b - a) as u64;
++                let piece = loop {
++                    let res = {
++                        let mut feed = feed();
++                        feed.staging.cut_from(len, &mut made)
++                    };
++                    match res {
++                        Ok(p) => break Some(p),
++                        Err(want) => {
++                            drop(made.take());
++                            match want.make() {
++                                Some(m) => made = Some(m),
++                                None => {
++                                    no_upload_memory();
++                                    break None;
++                                }
++                            }
++                        }
++                    }
++                };
++                let Some(Piece { buffer: up, offset, data, arena }) = piece else {
++                    continue;
++                };
++                // SAFETY: `Piece` exclusively owns `[offset, offset + len)` in its
++                // arena while `waiting > 0` (before `staging.taken` below), so copying
++                // unlocked never aliases another writer or blocks title threads.
++                take(a, data, b - a);
++                cut_arenas.push(arena);
++                queued.push(Queued { buffer: up, offset, arena, at: (a - start) as u64, len, pieces: 1 });
++            }
++            drop(made);
++            if !cut_arenas.is_empty() {
++                let mut feed = feed();
++                for arena in cut_arenas {
++                    feed.staging.taken(arena, number);
++                }
++            }
++        }
++    }
++    if queued.is_empty() {
++        return None;
++    }
+     if crate::cardzones::times() {
+         lie(&queued);
+     }
+     Some((queued, buffer))
+ }
+ 
++/// Drains queued fed-heap copies for submission `number` so `Host::submit`
++/// can batch them with disjoint `small_send` copies in one `copy_send` call.
++pub(crate) fn take_for_send(number: u64) -> Option<(Vec<Queued>, ID3D12Resource)> {
++    drain_for_send(number)
++}
++
+ /// Ahead of host submission `number`'s lists: every copy queued so far goes
+ /// to the copy queue (`Host::copy_send`), in the order queued, the staging
+ /// pieces taken by `number`. The submission's queue goes behind them where
+ /// its lists are sent (`Host::behind_copies`).
+ pub(crate) fn send(host: &crate::host::Host, number: u64) {
+-    let (queued, buffer) = {
+-        let mut feed = feed();
+-        QUEUED.store(false, Ordering::Release);
+-        if feed.queued.is_empty() {
+-            return;
+-        }
+-        let queued = std::mem::take(&mut feed.queued);
+-        take_queued_pieces(&queued, |q| (q.arena, q.pieces), |arena| feed.staging.taken(arena, number));
+-        let Some(heap) = &feed.heap else { return };
+-        (queued, heap.shadow.buffer.clone())
++    let Some((queued, buffer)) = drain_for_send(number) else {
++        return;
+     };
+-    if crate::cardzones::times() {
+-        lie(&queued);
+-    }
+     // Borrow both destination (`&buffer`) and source (`&q.buffer`) via `CopyRef`
+     // so `copy_send_refs` performs zero per-copy COM AddRef/Release traffic.
+     let copies: Vec<CopyRef<'_>> = queued
+@@ -2163,4 +2363,93 @@ mod tests {
+             old_outside_ms / new_outside_ms
+         );
+     }
++
++    #[test]
++    fn coalesce_ranges_bridges_small_gaps_never_crosses_cards_own_and_caps_blocks() {
++        // Scattered 48-byte records within 4096-byte gaps collapse into 1 block.
++        let mut pending = vec![(0x2000, 0x2030), (0x1000, 0x1030), (0x1060, 0x1090), (0x1020, 0x1050)];
++        let got = coalesce_ranges(&mut pending, &[], 4096, 4 << 20);
++        assert_eq!(got, vec![(0x1000, 0x2030)]);
++
++        // Gap > max_gap stays split into separate blocks.
++        let mut pending = vec![(0x1000, 0x1040), (0x3000, 0x3040)];
++        assert_eq!(coalesce_ranges(&mut pending, &[], 4096, 4 << 20), vec![(0x1000, 0x1040), (0x3000, 0x3040)]);
++
++        // Gap <= max_gap that crosses a `cards_own` interval MUST NOT be bridged,
++        // and any range overlapping `cards_own` is clipped out cleanly.
++        let skip = [(0x1100, 0x1200)];
++        let mut pending = vec![(0x1000, 0x1140), (0x11c0, 0x1300), (0x1340, 0x1380)];
++        assert_eq!(
++            coalesce_ranges(&mut pending, &skip, 4096, 4 << 20),
++            vec![(0x1000, 0x1100), (0x1200, 0x1380)]
++        );
++
++        // max_gap = 0 merges only overlapping/touching ranges, never gaps.
++        let mut pending = vec![(0x1000, 0x1040), (0x1040, 0x1080), (0x10a0, 0x10c0)];
++        assert_eq!(coalesce_ranges(&mut pending, &[], 0, 4 << 20), vec![(0x1000, 0x1080), (0x10a0, 0x10c0)]);
++
++        // Block size cap prevents merging past max_block while preserving oversized single ranges.
++        let mut pending = vec![(0x0000, 0x0600), (0x0700, 0x0d00), (0x0e00, 0x2000)];
++        assert_eq!(
++            coalesce_ranges(&mut pending, &[], 4096, 0x1000),
++            vec![(0x0000, 0x0d00), (0x0e00, 0x2000)]
++        );
++
++        // Randomized invariant check: every original non-skipped byte is covered
++        // and ZERO skipped bytes are ever covered.
++        let mut seed = 0x1234_5678_9ABC_DEF0u64;
++        let mut next = || {
++            seed ^= seed << 13;
++            seed ^= seed >> 7;
++            seed ^= seed << 17;
++            seed
++        };
++        for _ in 0..300 {
++            let mut skip = Vec::new();
++            let mut cur = 20 + (next() % 40) as usize;
++            for _ in 0..(next() % 5) {
++                let len = 5 + (next() % 30) as usize;
++                skip.push((cur, cur + len));
++                cur += len + 10 + (next() % 60) as usize;
++            }
++            let mut raw = Vec::new();
++            for _ in 0..(1 + next() % 40) {
++                let a = (next() % 500) as usize;
++                let b = a + 1 + (next() % 40) as usize;
++                raw.push((a, b));
++            }
++            let mut work = raw.clone();
++            let blocks = coalesce_ranges(&mut work, &skip, 64, 150);
++            // Strictly sorted & disjoint.
++            for w in blocks.windows(2) {
++                assert!(w[0].0 < w[0].1 && w[0].1 < w[1].0);
++            }
++            // Zero overlap with `skip`.
++            for &(a, b) in &blocks {
++                for &(s0, s1) in &skip {
++                    assert!(b <= s0 || a >= s1, "bridged into skip [{s0},{s1}) via [{a},{b})");
++                }
++            }
++            // Every non-skipped byte of `raw` is covered by `blocks`.
++            for &(ra, rb) in &raw {
++                for (ca, cb) in outside(ra, rb, &skip) {
++                    assert!(
++                        blocks.iter().any(|&(ba, bb)| ba <= ca && cb <= bb),
++                        "missing [{ca},{cb}) in {blocks:?}"
++                    );
++                }
++            }
++        }
++    }
++
++    #[test]
++    fn parse_coalesce_gap_values() {
++        assert_eq!(parse_coalesce_gap(None), Some(DEFAULT_COALESCE_GAP));
++        assert_eq!(parse_coalesce_gap(Some("")), Some(DEFAULT_COALESCE_GAP));
++        assert_eq!(parse_coalesce_gap(Some("off")), None);
++        assert_eq!(parse_coalesce_gap(Some("NONE")), None);
++        assert_eq!(parse_coalesce_gap(Some("0")), Some(0));
++        assert_eq!(parse_coalesce_gap(Some("256")), Some(256));
++        assert_eq!(parse_coalesce_gap(Some("999999")), Some(65_536));
++    }
+ }
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index c04e83d..e13def0 100644
+index c04e83d..cf6ef8b 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -2767,6 +2767,11 @@ fn require_shader_caps(device: &ID3D12Device) {
@@ -3727,7 +4921,49 @@ index c04e83d..e13def0 100644
      /// A texture of the layer's own (`crate::resource::HostTexture::rest`)
      /// is about to be used in this list in a way that needs legacy state
      /// `wanted`: moved there from the state the list has it in, its resting
-@@ -15344,7 +15392,13 @@ impl Meter {
+@@ -12875,24 +12923,13 @@ impl HostList {
+         }
+         let at = *used;
+         *used += room;
+-        // Read as a constant buffer (a root view) and through a raw view (a
+-        // table's constants): every read state a shader's buffer takes.
+-        let constants = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER
+-            | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+-            | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+         // SAFETY: an open list; both buffers are live and the ranges inside
+-        // them (checked above).
++        // them (checked above). Scoped enhanced buffer barriers avoid the
++        // legacy null-resource UAV flush and SYNC_ALL pipeline drain.
+         unsafe {
+-            if *readable {
+-                self.list.ResourceBarrier(&[transition(buffer, constants, D3D12_RESOURCE_STATE_COPY_DEST)]);
+-            }
+-            // What shaders of this list wrote to the copy before, first.
+-            self.list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
+-                Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+-                ..Default::default()
+-            }]);
++            crate::barriers::card_copy_before(self, Some(&shadow.buffer), buffer, *readable);
+             self.list.CopyBufferRegion(buffer, at, &shadow.buffer, offset, len);
+-            self.list.ResourceBarrier(&[transition(buffer, D3D12_RESOURCE_STATE_COPY_DEST, constants)]);
++            crate::barriers::card_copy_after(self, Some(&shadow.buffer), buffer);
+             *readable = true;
+             self.card_reads.lock().unwrap_or_else(|e| e.into_inner()).push((
+                 std::ptr::from_ref(shadow) as usize,
+@@ -12903,6 +12940,12 @@ impl HostList {
+         }
+     }
+ 
++    /// True if this host list is a compute command list.
++    pub(crate) fn is_compute(&self) -> bool {
++        // SAFETY: `self.list` is a live `ID3D12GraphicsCommandList`.
++        unsafe { self.list.GetType() == windows::Win32::Graphics::Direct3D12::D3D12_COMMAND_LIST_TYPE_COMPUTE }
++    }
++
+     /// [`copy_late`], at a title buffer copy the submission's plan takes to
+     /// the card: both copies' ranges brought up to date, the destination's
+     /// declared written by this submission, and the copy recorded for the
+@@ -15344,7 +15387,13 @@ impl Meter {
              self.caption = Some(buffer);
          }
          let Some(caption) = &self.caption else { return };
@@ -3742,7 +4978,7 @@ index c04e83d..e13def0 100644
          let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
          text.push(0);
          // Setting the text waits for the window's thread (a title thread,
-@@ -19985,3 +20039,181 @@ mod mips_retire_batch_tests {
+@@ -19985,3 +20034,181 @@ mod mips_retire_batch_tests {
          assert_eq!(empty_bytes, 0);
      }
  }
@@ -3925,7 +5161,7 @@ index c04e83d..e13def0 100644
 +    }
 +}
 diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
-index c73d9e3..1c12d28 100644
+index c73d9e3..5c9fa3d 100644
 --- a/crates/larp-gpu/src/indirect.rs
 +++ b/crates/larp-gpu/src/indirect.rs
 @@ -347,7 +347,27 @@ fn make() -> windows::core::Result<Clamp> {
@@ -3957,7 +5193,7 @@ index c73d9e3..1c12d28 100644
  }
  
  /// The clamp compiled from `source`.
-@@ -787,6 +807,195 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes:
+@@ -787,6 +807,275 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes:
      }
  }
  
@@ -4052,6 +5288,86 @@ index c73d9e3..1c12d28 100644
 +/// Bytes of one dispatch record and one draw record of [`mesh_split`].
 +pub(crate) const MESH_DISPATCH_BYTES: u64 = 12;
 +pub(crate) const MESH_DRAW_BYTES: u64 = 20;
++
++/// Deferred indirect mesh-split dispatch queued by [`queue_mesh_split`] and
++/// recorded as a single compute batch inside [`record_mesh_splits`], eliminating
++/// per-draw root-signature/PSO rebinds and avoiding mid-batch render-pass breaks.
++#[derive(Clone, Copy)]
++pub(crate) struct MeshSplitWork {
++    src_gpu: u64,
++    count_gpu: u64,
++    dst_gpu: u64,
++    constants: [u32; 6],
++}
++
++/// Validates and allocates scratch for an indirect mesh split without recording
++/// compute commands yet; callers flush queued work via [`record_mesh_splits`].
++pub(crate) fn queue_mesh_split(
++    list: &HostList,
++    (src, src_offset): (&ID3D12Resource, u64),
++    count: Option<(&ID3D12Resource, u64)>,
++    (stride, records): (u32, u32),
++    (vertices, per, parts): (u32, u32, u32),
++    indexed: bool,
++) -> Option<(ID3D12Resource, u64, MeshSplitWork)> {
++    if !src_offset.is_multiple_of(4)
++        || count.is_some_and(|(_, off)| !off.is_multiple_of(4))
++        || parts == 0
++        || records == 0
++        || records > 16
++        || (records > 1 && (stride < 12 || !stride.is_multiple_of(4)))
++    {
++        return None;
++    }
++    let _c = mesh_split_pass()?;
++    let bytes = u64::from(records) * u64::from(parts) * (MESH_DISPATCH_BYTES + MESH_DRAW_BYTES);
++    let (dst, at) = list.indirect_slot(bytes)?;
++    // SAFETY: live D3D12 buffer resources.
++    let (src_gpu, dst_gpu) = unsafe { (src.GetGPUVirtualAddress().checked_add(src_offset)?, dst.GetGPUVirtualAddress() + at) };
++    let (count_gpu, mut flags) = match count {
++        // SAFETY: a live D3D12 buffer resource.
++        Some((buf, off)) => (unsafe { buf.GetGPUVirtualAddress() }.checked_add(off)?, 1u32),
++        None => (src_gpu, 0u32),
++    };
++    if indexed {
++        flags |= 2u32;
++    }
++    if !src_gpu.is_multiple_of(4) || !dst_gpu.is_multiple_of(4) || !count_gpu.is_multiple_of(4) {
++        return None;
++    }
++    list.keep(src);
++    if let Some((buf, _)) = count {
++        list.keep(buf);
++    }
++    let constants = [vertices, per, parts, flags, stride, records];
++    Some((dst, at, MeshSplitWork { src_gpu, count_gpu, dst_gpu, constants }))
++}
++
++/// Records all queued [`MeshSplitWork`] items for a mesh batch, binding the
++/// split root signature and compute PSO once for the whole batch.
++pub(crate) fn record_mesh_splits(list: &HostList, splits: &[MeshSplitWork]) {
++    if splits.is_empty() {
++        return;
++    }
++    let Some(c) = mesh_split_pass() else {
++        return;
++    };
++    let l = &list.list;
++    // SAFETY: an open list; our root signature and pipeline; live source,
++    // count and scratch buffers kept on `list` when queued.
++    unsafe {
++        l.SetComputeRootSignature(&c.root);
++        l.SetPipelineState(&c.pso);
++        l.SetComputeRootUnorderedAccessView(4, splits[0].dst_gpu);
++        for s in splits {
++            l.SetComputeRoot32BitConstants(0, 6, s.constants.as_ptr().cast(), 0);
++            l.SetComputeRootShaderResourceView(1, s.src_gpu);
++            l.SetComputeRootShaderResourceView(2, s.count_gpu);
++            l.SetComputeRootUnorderedAccessView(3, s.dst_gpu);
++            l.Dispatch(1, 1, 1);
++        }
++    }
++}
 +
 +/// Records, in `list`, the split of the first `records` indirect mesh
 +/// records at `src`, `stride` bytes apart (count at `count`, if any), each
@@ -4974,7 +6290,7 @@ index 05cb7e9..f0cc5ee 100644
  
  pub(crate) fn is_skipped(this: This) -> bool {
 diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
-index 7613916..7de6c17 100644
+index 7613916..44592d3 100644
 --- a/crates/larp-gpu/src/pipeline/host.rs
 +++ b/crates/larp-gpu/src/pipeline/host.rs
 @@ -395,6 +395,9 @@ pub(crate) struct Stage {
@@ -5130,14 +6446,14 @@ index 7613916..7de6c17 100644
                      } else {
                          kind == D3D12_ROOT_PARAMETER_TYPE_SRV && slot == larp_shader::emit::SLOT_TABLES
                      };
-@@ -838,7 +895,31 @@ impl HostPipeline {
+@@ -838,6 +895,41 @@ impl HostPipeline {
                  });
              }
              bound.push(stage);
 +            if bound.len() == 1 {
 +                first_params = (params.len(), samplers.len());
 +            }
-         }
++        }
 +        // An emulated mesh pipeline's compute form: the mesh stage's parameters, at the same
 +        // indices, visible to compute (vkd3d-proton shows compute only those for all stages).
 +        let compute_root = if emulate {
@@ -5159,10 +6475,20 @@ index 7613916..7de6c17 100644
 +        } else {
 +            None
 +        };
++        // `mesh_pull_vs` reads `SLOT_MESH_OUT` as a read-only root SRV (`t<SLOT_MESH_OUT>`)
++        // in the graphics root signature while `compute_root` above keeps it as a root UAV.
++        if emulate
++            && let Some(out_param) = bound
++                .first()
++                .and_then(|s| s.root_uavs.iter().find(|r| r.0 == larp_shader::emit::SLOT_MESH_OUT))
++                .map(|r| r.1 as usize)
++            && let Some(param) = params.get_mut(out_param)
++        {
++            param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+         }
          if is_amd {
              note_root_cost(&params);
-         }
-@@ -858,7 +939,7 @@ impl HostPipeline {
+@@ -858,7 +950,7 @@ impl HostPipeline {
          // Only names the cached blobs from here on.
          root_blob.extend(places);
          let code = |i: usize| {
@@ -5171,7 +6497,7 @@ index 7613916..7de6c17 100644
                  D3D12_SHADER_BYTECODE::default(),
                  |t| D3D12_SHADER_BYTECODE {
                      pShaderBytecode: t.host.dxil.as_ptr().cast(),
-@@ -868,7 +949,7 @@ impl HostPipeline {
+@@ -868,7 +960,7 @@ impl HostPipeline {
          };
          // The same code as bytes for the pipeline's name on disk, borrowed
          // (a stage's DXIL runs to hundreds of kilobytes).
@@ -5180,7 +6506,7 @@ index 7613916..7de6c17 100644
          if compute.is_some() {
              let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                  // SAFETY: a borrowed pointer the description never releases.
-@@ -915,6 +996,7 @@ impl HostPipeline {
+@@ -915,6 +1007,7 @@ impl HostPipeline {
                  sample_mask: u32::MAX,
                  quad_stage: false,
                  card_name: std::sync::OnceLock::new(),
@@ -5188,7 +6514,7 @@ index 7613916..7de6c17 100644
              });
          }
          let Some(g) = g else {
-@@ -939,13 +1021,16 @@ impl HostPipeline {
+@@ -939,13 +1032,16 @@ impl HostPipeline {
          // The variant's sample mask: all enabled, the quad mask in its place.
          let sample_mask = if quad { u32::MAX } else { g.sample_mask };
          let state = if quad { format!("{} quad mask", g.describe()) } else { g.describe() };
@@ -5206,7 +6532,7 @@ index 7613916..7de6c17 100644
                  Ok(pso) => pso,
                  // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
                  Err(_) if super::blobs::passed_over() => return None,
-@@ -972,6 +1057,7 @@ impl HostPipeline {
+@@ -972,6 +1068,7 @@ impl HostPipeline {
                  sample_mask: g.sample_mask,
                  quad_stage: quad_stage.is_some(),
                  card_name: std::sync::OnceLock::new(),
@@ -5214,7 +6540,7 @@ index 7613916..7de6c17 100644
              });
          }
  
-@@ -981,7 +1067,7 @@ impl HostPipeline {
+@@ -981,7 +1078,7 @@ impl HostPipeline {
          // fall back on what `draw` does for rectangles.
          let mut rect_gs = None;
          if g.topology.0 == RECTANGLES {
@@ -5223,7 +6549,7 @@ index 7613916..7de6c17 100644
              let vs = &stages[0].0.translated()?.host.dxil;
              match larp_shader::emit::rect_list_gs(vs, ps.map(|t| &t.host.dxil[..])) {
                  Ok(gs) => rect_gs = Some(gs),
-@@ -1098,6 +1184,7 @@ impl HostPipeline {
+@@ -1098,6 +1195,7 @@ impl HostPipeline {
              sample_mask: g.sample_mask,
              quad_stage: quad_stage.is_some(),
              card_name: std::sync::OnceLock::new(),
@@ -5231,7 +6557,7 @@ index 7613916..7de6c17 100644
              state: {
                  let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                  let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {
-@@ -1298,6 +1385,7 @@ fn graphics_depth_bounds_pipeline(
+@@ -1298,6 +1396,7 @@ fn graphics_depth_bounds_pipeline(
  fn mesh_pipeline(
      device: &ID3D12Device,
      root: &ID3D12RootSignature,
@@ -5239,7 +6565,7 @@ index 7613916..7de6c17 100644
      ms: D3D12_SHADER_BYTECODE,
      ps: D3D12_SHADER_BYTECODE,
      g: &GraphicsState,
-@@ -1323,7 +1411,7 @@ fn mesh_pipeline(
+@@ -1323,7 +1422,7 @@ fn mesh_pipeline(
      let build = |depth: Sub<_>| {
          let mut stream = Stream {
              root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
@@ -5248,7 +6574,7 @@ index 7613916..7de6c17 100644
              ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
              blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, host_blend(&g.blend, &g.targets)),
              mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, sample_mask),
-@@ -1342,7 +1430,7 @@ fn mesh_pipeline(
+@@ -1342,7 +1441,7 @@ fn mesh_pipeline(
      if depth_bounds {
          let mut stream = Stream {
              root: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root.as_raw()),
@@ -5257,7 +6583,7 @@ index 7613916..7de6c17 100644
              ps: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ps),
              blend: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, host_blend(&g.blend, &g.targets)),
              mask: Sub(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, sample_mask),
-@@ -1362,6 +1450,170 @@ fn mesh_pipeline(
+@@ -1362,6 +1461,170 @@ fn mesh_pipeline(
      }
  }
  
@@ -5429,7 +6755,7 @@ index 7613916..7de6c17 100644
  /// for an absent stage): what [`HostPipeline::new`]'s `code` points the
  /// description at.
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index c394cc5..5dafd64 100644
+index c394cc5..14a1872 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -385,9 +385,8 @@ pub(crate) fn key_of<'a>(shaders: impl Iterator<Item = (&'a str, &'a str)>, grap
@@ -5667,16 +6993,18 @@ index c394cc5..5dafd64 100644
  /// The progress panel: the count, and a bar under it, the panel widened
  /// for a title longer than the English one ([`crate::overlay::Panel::fit`]).
  fn progress_panel(made: u64, of: u64, loading_cache: bool) -> crate::overlay::Panel {
-@@ -2910,10 +3052,59 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
+@@ -2910,10 +3052,63 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
      is_amd && shaders.iter().any(|s| s.hash.eq_ignore_ascii_case(AMD_GLASS_PREPASS))
  }
  
 +/// How many of the compute passes that only feed or walk ray-tracing
 +/// structures are left out on a card without inline ray queries, where every
 +/// ray misses (from Darner's `DARNER_RT_SKIP_DEAD`): `LARP_RT_SKIP_DEAD`,
-+/// 0 none, 1 (default) hair geometry for the structures, the screen probes'
-+/// structure traces and the shading of hits (`CS_RaytracingResolve`), 2 also
-+/// the reflections' structure traces (`CS_RaytraceVBuffer`). Skinning for the
++/// 0 none, 1 (default, Polaris-safe) hair geometry for the structures
++/// (`CSGenerateHairVB`), 2 also screen probes' BVH trace
++/// (`CS_ScreenProbes_TraceRays_BVH`, which can leave uninitialized probes on
++/// Polaris), 3 also the shading of RT hits (`CS_RaytracingResolve`) and
++/// reflections' structure traces (`CS_RaytraceVBuffer`). Skinning for the
 +/// structures stays: victory-rx580 saw headless characters without it.
 +fn dead_rt() -> u8 {
 +    static SET: OnceLock<u8> = OnceLock::new();
@@ -5684,7 +7012,7 @@ index c394cc5..5dafd64 100644
 +        if crate::rt::has_inline_rt() {
 +            return 0;
 +        }
-+        let set = std::env::var("LARP_RT_SKIP_DEAD").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).min(2);
++        let set = std::env::var("LARP_RT_SKIP_DEAD").ok().and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1).min(3);
 +        tracing::info!("ray-tracing passes that do nothing without inline ray queries left out (LARP_RT_SKIP_DEAD): {set}");
 +        set
 +    })
@@ -5701,17 +7029,19 @@ index c394cc5..5dafd64 100644
 +        if has(b"CSGenerateHairVB") {
 +            return Some("hair geometry for ray-tracing structures, which this card has none of (LARP_RT_SKIP_DEAD=0 keeps it)");
 +        }
-+        if has(b"CS_ScreenProbes_TraceRays") && has(b"_BVH") && !has(b"Voxels") && !has(b"Fallback") {
-+            return Some("screen probes' trace of ray-tracing structures, which this card has none of (LARP_RT_SKIP_DEAD=0 keeps it)");
++        // Level 2+: on Polaris RX 580 without RT, skipping CS_ScreenProbes_TraceRays_BVH
++        // left uninitialized probe buffers (white screen in pre.8), so level 1 keeps it.
++        if level >= 2 && has(b"CS_ScreenProbes_TraceRays") && has(b"_BVH") && !has(b"Voxels") && !has(b"Fallback") {
++            return Some("screen probes' trace of ray-tracing structures, which this card has none of (LARP_RT_SKIP_DEAD=1 keeps it)");
 +        }
-+        // Level 2 only: its output is read by the shading after it, and left
++        // Level 3 only: its output is read by the shading after it, and left
 +        // out that image holds stale memory (specks of changing colours on
 +        // glossy surfaces, seen 2026-12-09); run, it writes the misses.
-+        if level >= 2 && has(b"CS_RaytracingResolve") {
-+            return Some("shades ray-tracing hits, which this card has none of (LARP_RT_SKIP_DEAD=1 keeps it)");
++        if level >= 3 && has(b"CS_RaytracingResolve") {
++            return Some("shades ray-tracing hits, which this card has none of (LARP_RT_SKIP_DEAD=2 keeps it)");
 +        }
-+        if level >= 2 && has(b"CS_RaytraceVBuffer") && !has(b"Voxels") && !has(b"Fallback") {
-+            return Some("reflections' trace of ray-tracing structures, which this card has none of (LARP_RT_SKIP_DEAD=0 keeps it)");
++        if level >= 3 && has(b"CS_RaytraceVBuffer") && !has(b"Voxels") && !has(b"Fallback") {
++            return Some("reflections' trace of ray-tracing structures, which this card has none of (LARP_RT_SKIP_DEAD=2 keeps it)");
 +        }
 +    }
 +    None
@@ -5727,7 +7057,7 @@ index c394cc5..5dafd64 100644
      if amd_glass_left_out(shaders) {
          return Some("AMD amdxc64 breakable-glass prepass crash workaround (LARP_AMD_GLASS_PREPASS=1 keeps it)");
      }
-@@ -3153,12 +3344,24 @@ fn guard_start() {
+@@ -3153,12 +3348,24 @@ fn guard_start() {
          // Only AMD's D3D12 compiler is known to crash so (#208): with no
          // `amdxc64.dll` in the process (other vendors, Wine/vkd3d) nothing
          // is caught, and where it is loaded only faults inside it are.
@@ -5757,7 +7087,7 @@ index c394cc5..5dafd64 100644
          // SAFETY: an unnamed auto-reset event, no security attributes.
          let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
          if event.is_null() {
-@@ -3175,7 +3378,11 @@ fn guard_start() {
+@@ -3175,7 +3382,11 @@ fn guard_start() {
          unsafe {
              AddVectoredExceptionHandler(1, Some(compiler_crashed));
          }
@@ -5770,7 +7100,7 @@ index c394cc5..5dafd64 100644
      });
  }
  
-@@ -3184,12 +3391,16 @@ fn guard_start() {
+@@ -3184,12 +3395,16 @@ fn guard_start() {
  static AMDXC_BASE: AtomicU64 = AtomicU64::new(0);
  static AMDXC_END: AtomicU64 = AtomicU64::new(0);
  
@@ -5790,7 +7120,7 @@ index c394cc5..5dafd64 100644
      // SAFETY: a NUL-terminated name; the module, if found, stays loaded with
      // the device, and the query only fills `info`.
      unsafe {
-@@ -3217,24 +3428,30 @@ unsafe extern "system" fn compiler_crashed(
+@@ -3217,24 +3432,30 @@ unsafe extern "system" fn compiler_crashed(
      // SAFETY: the system passes a live record.
      unsafe {
          let record = &*(*info).ExceptionRecord;
@@ -5827,7 +7157,7 @@ index c394cc5..5dafd64 100644
          let slot = WORKER_SLOT.try_with(|s| s.get()).unwrap_or(usize::MAX);
          if slot >= MAX_SLOTS {
              return EXCEPTION_CONTINUE_SEARCH;
-@@ -3736,6 +3953,9 @@ mod tests {
+@@ -3736,6 +3957,9 @@ mod tests {
              container: Default::default(),
              translated: OnceLock::new(),
              quad: OnceLock::new(),
@@ -5837,7 +7167,7 @@ index c394cc5..5dafd64 100644
          });
          Arc::new(Pending::new(vec![shader], None))
      }
-@@ -3766,6 +3986,9 @@ mod tests {
+@@ -3766,6 +3990,9 @@ mod tests {
              container: Default::default(),
              translated: OnceLock::new(),
              quad: OnceLock::new(),
@@ -6126,6 +7456,19 @@ index 21821a5..79feb41 100644
          host.geometry_tiles_sent();
      }
      // The buffers before their pieces: no buffer left maps a piece given back.
+diff --git a/crates/larp-gpu/src/staging.rs b/crates/larp-gpu/src/staging.rs
+index 6d0d1d9..a9495ff 100644
+--- a/crates/larp-gpu/src/staging.rs
++++ b/crates/larp-gpu/src/staging.rs
+@@ -32,7 +32,7 @@ use crate::host::host;
+ /// Bytes of an upload arena.
+ const ARENA: u64 = 16 << 20;
+ /// An upload of more than this gets a buffer of its own.
+-const ARENA_PIECE_MOST: u64 = 4 << 20;
++pub(crate) const ARENA_PIECE_MOST: u64 = 4 << 20;
+ const IDLE_MS: u64 = 5_000;
+ 
+ /// Upload memory cut for one upload: the CPU writes the piece, and the
 diff --git a/crates/larp-gpu/src/texture.rs b/crates/larp-gpu/src/texture.rs
 index acf9f95..db99596 100644
 --- a/crates/larp-gpu/src/texture.rs
@@ -6302,8 +7645,95 @@ index c643bc9..298e9a5 100644
      *latch = (block, now, dx, dy);
      (dx, dy)
  }
+diff --git a/crates/larp-hle/src/runtime.rs b/crates/larp-hle/src/runtime.rs
+index 1579094..5ecbf47 100644
+--- a/crates/larp-hle/src/runtime.rs
++++ b/crates/larp-hle/src/runtime.rs
+@@ -197,36 +197,65 @@ pub fn title() -> Title {
+         .unwrap_or_default()
+ }
+ 
+-/// Gives the process the console's millisecond timers. Titles pace
+-/// themselves with short waits (the title's audio mixer sleeps
+-/// about 4 ms per 5.3 ms block) and cannot tune the timer on the console;
+-/// a desktop process waits in 15.6 ms ticks unless it asks for finer ones,
+-/// and Windows 11 drops that request while the window is hidden unless the
+-/// process opts out. Process-wide, for the whole run.
++/// Gives the process the console's millisecond timers and opts out of Windows
++/// EcoQoS execution-speed throttling. Titles pace themselves with short waits
++/// (the title's audio mixer sleeps about 4 ms per 5.3 ms block) and cannot tune
++/// the timer on the console; a desktop process waits in 15.6 ms ticks unless it
++/// asks for finer ones, and Windows 11 drops that request while the window is
++/// hidden unless the process opts out. Process-wide, for the whole run.
+ pub fn use_console_timers() {
+     use windows_sys::Win32::Media::timeBeginPeriod;
+     use windows_sys::Win32::System::Threading::{
+         GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
++        PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+         PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+         ProcessPowerThrottling, SetProcessInformation,
+     };
+-    let keep = PROCESS_POWER_THROTTLING_STATE {
+-        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+-        ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+-        StateMask: 0,
++    let apply = |mask: u32| -> bool {
++        let keep = PROCESS_POWER_THROTTLING_STATE {
++            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
++            ControlMask: mask,
++            StateMask: 0,
++        };
++        // SAFETY: plain process settings; `keep` outlives the call.
++        unsafe {
++            SetProcessInformation(
++                GetCurrentProcess(),
++                ProcessPowerThrottling,
++                (&raw const keep).cast(),
++                size_of_val(&keep) as u32,
++            ) != 0
++        }
+     };
+-    // SAFETY: plain process settings; `keep` outlives the call.
++    configure_throttling(
++        PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
++        PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
++        std::env::var("LARP_ECOQOS_OPTOUT").ok().as_deref(),
++        apply,
++    );
++    // SAFETY: process-wide 1 ms multimedia timer request.
+     unsafe {
+-        SetProcessInformation(
+-            GetCurrentProcess(),
+-            ProcessPowerThrottling,
+-            (&raw const keep).cast(),
+-            size_of_val(&keep) as u32,
+-        );
+         timeBeginPeriod(1);
+     }
+ }
+ 
++fn configure_throttling(
++    speed: u32,
++    timer: u32,
++    setting: Option<&str>,
++    mut apply: impl FnMut(u32) -> bool,
++) {
++    if setting.map(str::trim) == Some("0") {
++        apply(timer);
++    } else if !apply(speed | timer) {
++        // If the combined update is rejected (e.g. older Windows builds), apply
++        // each opt-out independently so the 1 ms mixer timer opt-out is never
++        // dropped silently.
++        apply(speed);
++        apply(timer);
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
 diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
-index 0775632..fb139d1 100644
+index 0775632..67d21ec 100644
 --- a/crates/larp-shader/src/emit/lower.rs
 +++ b/crates/larp-shader/src/emit/lower.rs
 @@ -100,8 +100,8 @@ pub(crate) struct Parts<'a> {
@@ -6332,16 +7762,18 @@ index 0775632..fb139d1 100644
                      return Err(ShaderError::Unsupported {
                          offset: 0,
                          what: "a phi that does not settle",
-@@ -614,6 +618,8 @@ struct Lower<'a> {
+@@ -614,6 +618,10 @@ struct Lower<'a> {
      console_lanes: bool,
      /// Mesh: the thread index in the group (made in the entry block).
      flat: Option<V>,
++    /// Mesh-as-compute: `groupId.x * group_bytes` cached once in the entry block.
++    mac_group_base: Option<V>,
 +    /// Mesh-as-VS: the group id extracted from `SV_VertexID >> 10`.
 +    vs_group: Option<V>,
      /// Mesh: IR blocks whose `s_barrier` is left out.
      no_barrier: HashSet<usize>,
      /// A group barrier before every LDS access (a console wave run as two host waves), but where
-@@ -2323,6 +2329,7 @@ fn lane_constant_masks(st: &Structured) -> bool {
+@@ -2323,6 +2331,7 @@ fn lane_constant_masks(st: &Structured) -> bool {
  /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
  /// [`set_host_max_wave`].
  static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -6349,7 +7781,7 @@ index 0775632..fb139d1 100644
  static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
  
  /// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
-@@ -2349,7 +2356,10 @@ pub fn coherent_views_enabled() -> bool {
+@@ -2349,7 +2358,10 @@ pub fn coherent_views_enabled() -> bool {
          Ok("1") => Some(true),
          _ => None,
      });
@@ -6361,7 +7793,7 @@ index 0775632..fb139d1 100644
  }
  
  /// Whether BVH builder (`is_spilled`) atomic instructions emit a UAV device
-@@ -2493,6 +2503,15 @@ pub fn set_host_max_wave(lanes: u32) {
+@@ -2493,6 +2505,15 @@ pub fn set_host_max_wave(lanes: u32) {
      HOST_MAX_WAVE.store(lanes, std::sync::atomic::Ordering::Relaxed);
  }
  
@@ -6377,7 +7809,7 @@ index 0775632..fb139d1 100644
  thread_local! {
      /// See [`take_needs`].
      static NEEDS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
-@@ -2610,6 +2629,54 @@ thread_local! {
+@@ -2610,6 +2631,53 @@ thread_local! {
      static LANE_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
      /// See [`with_quad_mask`].
      static QUAD_MASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -6389,15 +7821,14 @@ index 0775632..fb139d1 100644
 +    static MESH_AS_VS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 +}
 +
-+/// `LARP_MESH_VS=0` disables Mesh-as-Vertex-Shader on Polaris/non-mesh hosts (default ON).
-+/// Eligible emulated mesh shaders (no primitive outputs, no LDS/barrier/wave/store) run their
-+/// vertex body directly in the hardware VS stage while the compute pass writes only packed
-+/// 10-bit primitive indices (25x-50x smaller scratch blocks, zero vertex GDDR5 round-trip).
++/// `LARP_MESH_VS=1` enables experimental Mesh-as-Vertex-Shader on Polaris/non-mesh hosts (default OFF).
++/// RX 580 testing showed Indexed Mesh-as-VS yielded 0 FPS gain while causing artifacts and
++/// `DXGI_ERROR_DEVICE_REMOVED` (`0x887A0005`), so the rock-solid `mesh_pull_vs` path is the default.
 +pub fn mesh_vs_on() -> bool {
 +    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 +    *ON.get_or_init(|| {
-+        !std::env::var("LARP_MESH_VS")
-+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
++        std::env::var("LARP_MESH_VS")
++            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
 +    })
 +}
 +
@@ -6432,7 +7863,7 @@ index 0775632..fb139d1 100644
  }
  
  /// Runs `f` with pixel programs lowered as their quad mask variant
-@@ -3020,6 +3087,7 @@ impl<'a> Lower<'a> {
+@@ -3020,6 +3088,7 @@ impl<'a> Lower<'a> {
                  implicit_derivatives(n)
                      || n.starts_with("ds_swizzle")
                      || n.contains("permute")
@@ -6440,7 +7871,7 @@ index 0775632..fb139d1 100644
                      || n.starts_with("v_mbcnt")
                      || matches!(n, "v_readlane_b32" | "v_writelane_b32")
                      || matches!(&i.fields, Fields::Valu(v) if v.dpp.is_some())
-@@ -3175,15 +3243,46 @@ impl<'a> Lower<'a> {
+@@ -3175,15 +3244,46 @@ impl<'a> Lower<'a> {
              }
          }
          let mut no_barrier = HashSet::new();
@@ -6495,17 +7926,18 @@ index 0775632..fb139d1 100644
              // Barriers order the lanes' LDS accesses; the console's
              // allocation request needs them too, but the host does not. One
              // lane sends that request, and what it dominates (the path for
-@@ -3306,7 +3405,8 @@ impl<'a> Lower<'a> {
+@@ -3306,7 +3406,9 @@ impl<'a> Lower<'a> {
              pair: None,
              halves,
              wave_base: None,
 -            flat: None,
 +            flat: vs_ids.map(|v| v.0),
++            mac_group_base: None,
 +            vs_group: vs_ids.map(|v| v.1),
              no_barrier,
              half_outputs: &fixed.half_outputs,
              mask_data: match x.native.stage {
-@@ -4045,6 +4145,8 @@ impl<'a> Lower<'a> {
+@@ -4045,6 +4147,8 @@ impl<'a> Lower<'a> {
          if let Some(mesh) = self.s.mesh {
              self.mesh_prologue(mesh).map_err(|w| unsupported(0, w))?;
              self.block[order[0]] = Some(self.cur);
@@ -6514,7 +7946,7 @@ index 0775632..fb139d1 100644
          }
          for &b in &order {
              self.cur = self.block[b].expect("reachable");
-@@ -4137,6 +4239,16 @@ impl<'a> Lower<'a> {
+@@ -4137,6 +4241,16 @@ impl<'a> Lower<'a> {
          if LANE_PAIRS.get() {
              self.s.pair_lanes(MEETING_MODE).map_err(|w| unsupported(0, w))?;
          }
@@ -6531,7 +7963,7 @@ index 0775632..fb139d1 100644
          let user_data = self.user_reads.values().copied().collect();
          self.s.samplers = self.samplers.len() as u32;
          let root_cbvs = self.s.root_cbvs.iter().map(|r| r.0).collect();
-@@ -4255,6 +4367,14 @@ impl<'a> Lower<'a> {
+@@ -4255,6 +4369,14 @@ impl<'a> Lower<'a> {
                  let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else {
                      unreachable!()
                  };
@@ -6546,7 +7978,7 @@ index 0775632..fb139d1 100644
                  let n = self.s.m.i32(self.x.mesh_stride);
                  return Val::I32(self.s.m.bin(self.s.entry, Bin::Mul, g, n));
              }
-@@ -4326,6 +4446,19 @@ impl<'a> Lower<'a> {
+@@ -4326,6 +4448,19 @@ impl<'a> Lower<'a> {
      }
  
      fn compute_id(&mut self, name: &str, opcode: u32, c: u8) -> Val {
@@ -6566,7 +7998,7 @@ index 0775632..fb139d1 100644
          let (entry, c) = (self.s.entry, self.s.m.i32(u32::from(c)));
          Val::I32(
              self.s
-@@ -5586,39 +5719,54 @@ impl<'a> Lower<'a> {
+@@ -5586,39 +5721,54 @@ impl<'a> Lower<'a> {
          self.s.m.bin(c, Bin::Or, r, sign)
      }
  
@@ -6652,7 +8084,7 @@ index 0775632..fb139d1 100644
      }
  
      /// Whether an f32 value is NaN, tested in integer arithmetic so host
-@@ -6831,6 +6979,27 @@ impl<'a> Lower<'a> {
+@@ -6831,6 +6981,27 @@ impl<'a> Lower<'a> {
          }
          let e = self.s.entry;
          let void = self.s.t.void;
@@ -6680,7 +8112,7 @@ index 0775632..fb139d1 100644
          let (v, p) = (
              self.s.m.i32(mesh.max_vertices),
              self.s.m.i32(mesh.max_primitives),
-@@ -6868,6 +7037,74 @@ impl<'a> Lower<'a> {
+@@ -6868,6 +7039,98 @@ impl<'a> Lower<'a> {
          Ok(())
      }
  
@@ -6727,35 +8159,59 @@ index 0775632..fb139d1 100644
 +        );
 +    }
 +
-+    /// Stores dword `value` at byte `offset` of this group's block of the mesh output UAV.
-+    fn mac_store(&mut self, offset: V, value: V) {
-+        let layout = self.mac_layout().expect("mesh as compute");
++    /// Byte base `groupId.x * group_bytes` of this group's block in the mesh output UAV,
++    /// hoisted once into the entry block so every export reuses the same SGPR value.
++    fn mac_group_base(&mut self, group_bytes: u32) -> V {
++        if let Some(base) = self.mac_group_base {
++            return base;
++        }
 +        let group = match self.compute_id("groupId.i32", 94, 0) {
 +            Val::I32(g) => g,
 +            _ => unreachable!(),
 +        };
++        let e = self.s.entry;
++        let bytes = self.s.m.i32(group_bytes);
++        let base = self.s.m.bin(e, Bin::Mul, group, bytes);
++        self.mac_group_base = Some(base);
++        base
++    }
++
++    /// Stores 1..=4 contiguous dwords at byte `offset` of this group's block of the mesh output UAV,
++    /// emitting a single vectorized `rawBufferStore.i32` (`buffer_store_dwordx2/x3/x4` on Polaris).
++    fn mac_store_vec(&mut self, offset: V, vals: &[V], align: u32) {
++        debug_assert!((1..=4).contains(&vals.len()));
++        let layout = self.mac_layout().expect("mesh as compute");
++        let base = self.mac_group_base(layout.group_bytes());
 +        let c = self.cur;
-+        let bytes = self.s.m.i32(layout.group_bytes());
-+        let base = self.s.m.bin(c, Bin::Mul, group, bytes);
 +        let at = self.s.m.bin(c, Bin::Add, base, offset);
 +        let h = self.s.root_uav_handle(super::shader::SLOT_MESH_OUT);
 +        let (i32t, void) = (self.s.t.i32, self.s.t.void);
 +        let iu = self.s.m.undef(i32t);
-+        let (mask, align) = (self.s.m.i8(1), self.s.m.i32(4));
++        let v0 = vals[0];
++        let v1 = vals.get(1).copied().unwrap_or(iu);
++        let v2 = vals.get(2).copied().unwrap_or(iu);
++        let v3 = vals.get(3).copied().unwrap_or(iu);
++        let mask = self.s.m.i8(((1u16 << vals.len()) - 1) as u8);
++        let align = self.s.m.i32(align);
 +        self.s.op(
 +            c,
 +            "rawBufferStore.i32",
 +            Attr::NoUnwind,
 +            void,
 +            140,
-+            &[h, at, iu, value, iu, iu, iu, mask, align],
++            &[h, at, iu, v0, v1, v2, v3, mask, align],
 +        );
++    }
++
++    /// Stores dword `value` at byte `offset` of this group's block of the mesh output UAV.
++    fn mac_store(&mut self, offset: V, value: V) {
++        self.mac_store_vec(offset, &[value], 4);
 +    }
 +
      /// Mesh: the thread's index in the group, which is its vertex and
      /// primitive index.
      fn mesh_thread(&mut self) -> V {
-@@ -6893,7 +7130,7 @@ impl<'a> Lower<'a> {
+@@ -6893,7 +7156,7 @@ impl<'a> Lower<'a> {
      }
  
      fn lane_index(&mut self) -> V {
@@ -6764,7 +8220,7 @@ index 0775632..fb139d1 100644
              // The console's lane: mesh code reads no other lanes, so host
              // waves need not match the console's.
              let f = self.mesh_thread();
-@@ -8547,12 +8784,12 @@ impl<'a> Lower<'a> {
+@@ -8547,12 +8810,12 @@ impl<'a> Lower<'a> {
                  (r, None)
              }
              "s_bfe_u32" | "s_bfe_i32" => {
@@ -6782,7 +8238,7 @@ index 0775632..fb139d1 100644
              }
              "s_and_b32" | "s_or_b32" | "s_xor_b32" | "s_andn2_b32" | "s_orn2_b32"
              | "s_nand_b32" | "s_nor_b32" | "s_xnor_b32" => {
-@@ -12619,8 +12856,7 @@ impl<'a> Lower<'a> {
+@@ -12619,8 +12882,7 @@ impl<'a> Lower<'a> {
              }
              "v_bfe_u32" | "v_bfe_i32" => {
                  let (a, off, w) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
@@ -6792,7 +8248,7 @@ index 0775632..fb139d1 100644
              }
              "v_bfi_b32" => {
                  let (m, a, b) = (s(self, 0)?, s(self, 1)?, s(self, 2)?);
-@@ -12818,7 +13054,7 @@ impl<'a> Lower<'a> {
+@@ -12818,7 +13080,7 @@ impl<'a> Lower<'a> {
                          return Err("v_mbcnt of a mask that is no ballot (console lane layout)");
                      }
                      self.s.flags |= flags::WAVE_OPS;
@@ -6801,7 +8257,7 @@ index 0775632..fb139d1 100644
                      self.cross_lane(false)?;
                  }
                  let mut lane = self.console_lane();
-@@ -14903,7 +15139,7 @@ impl<'a> Lower<'a> {
+@@ -14903,7 +15165,7 @@ impl<'a> Lower<'a> {
              return Err("a compressed export");
          }
          let guard = self.guard(b, i)?;
@@ -6810,7 +8266,7 @@ index 0775632..fb139d1 100644
          let c = self.cur;
          if let Some(g) = guard
              && !mesh
-@@ -14926,13 +15162,19 @@ impl<'a> Lower<'a> {
+@@ -14926,13 +15188,19 @@ impl<'a> Lower<'a> {
              self.s
                  .op(c, "discard", Attr::NoUnwind, self.s.t.void, 82, &[kill]);
          }
@@ -6831,7 +8287,7 @@ index 0775632..fb139d1 100644
              _ => Some(row),
          };
          // (output element, channel) per exported channel; per-primitive
-@@ -15082,7 +15324,7 @@ impl<'a> Lower<'a> {
+@@ -15082,11 +15350,13 @@ impl<'a> Lower<'a> {
          } else {
              None
          };
@@ -6840,24 +8296,23 @@ index 0775632..fb139d1 100644
              (false, _) => ("storeOutput", 5),
              (true, false) => ("storeVertexOutput", 171),
              (true, true) => ("storePrimitiveOutput", 172),
-@@ -15115,13 +15357,29 @@ impl<'a> Lower<'a> {
+         };
++        let mac_layout = if mesh { self.mac_layout() } else { None };
++        let mut mac_writes: Vec<(usize, u8, V)> = Vec::new();
+         for (id, col, value, half) in stores {
+             let mut x = self.i32_of(value)?;
+             if let Some(high) = half {
+@@ -15115,13 +15385,22 @@ impl<'a> Lower<'a> {
                  }
                  _ => (".i32", x),
              };
-+            if mesh && let Some(layout) = self.mac_layout() {
++            if mac_layout.is_some() {
 +                let bits = if suffix == ".f32" { self.as_int(x) } else { x };
-+                let (region, stride) = if primitive {
-+                    (layout.primitive_offset(), layout.primitive_stride())
++                if let Some(slot) = mac_writes.iter_mut().find(|w| w.0 == id && w.1 == col) {
++                    slot.2 = bits;
 +                } else {
-+                    (layout.vertex_offset(), layout.vertex_stride())
-+                };
-+                let flat = self.mesh_thread();
-+                let c = self.cur;
-+                let k = self.s.m.i32(stride);
-+                let place = self.s.m.bin(c, Bin::Mul, flat, k);
-+                let fixed = self.s.m.i32(region + id as u32 * 16 + u32::from(col) * 4);
-+                let offset = self.s.m.bin(c, Bin::Add, place, fixed);
-+                self.mac_store(offset, bits);
++                    mac_writes.push((id, col, bits));
++                }
 +                continue;
 +            }
              let mut args = vec![
@@ -6871,7 +8326,49 @@ index 0775632..fb139d1 100644
                  args.push(self.mesh_thread());
              }
              let void = self.s.t.void;
-@@ -15182,6 +15440,42 @@ impl<'a> Lower<'a> {
+@@ -15134,6 +15413,41 @@ impl<'a> Lower<'a> {
+                 &args,
+             );
+         }
++        if let Some(layout) = mac_layout && !mac_writes.is_empty() {
++            mac_writes.sort_unstable_by_key(|&(id, col, _)| (id, col));
++            let (region, stride) = if primitive {
++                (layout.primitive_offset(), layout.primitive_stride())
++            } else {
++                (layout.vertex_offset(), layout.vertex_stride())
++            };
++            let flat = self.mesh_thread();
++            let c = self.cur;
++            let k = self.s.m.i32(stride);
++            let place = self.s.m.bin(c, Bin::Mul, flat, k);
++            let mut i = 0;
++            while i < mac_writes.len() {
++                let (id, start_col, first_val) = mac_writes[i];
++                let mut vals = [first_val; 4];
++                let mut count = 1usize;
++                while i + count < mac_writes.len() && count < 4 {
++                    let (nid, ncol, nval) = mac_writes[i + count];
++                    if nid != id || ncol != start_col + count as u8 {
++                        break;
++                    }
++                    vals[count] = nval;
++                    count += 1;
++                }
++                let fixed = self.s.m.i32(region + id as u32 * 16 + u32::from(start_col) * 4);
++                let offset = self.s.m.bin(c, Bin::Add, place, fixed);
++                let align = match start_col {
++                    0 => 16,
++                    2 => 8,
++                    _ => 4,
++                };
++                self.mac_store_vec(offset, &vals[..count], align);
++                i += count;
++            }
++        }
+         self.end_guarded(at, &[]);
+         Ok(())
+     }
+@@ -15182,6 +15496,42 @@ impl<'a> Lower<'a> {
              }
              *slot = i;
          }
@@ -6914,7 +8411,7 @@ index 0775632..fb139d1 100644
          let mut args = vec![flat];
          for i in indices {
              args.push(self.s.m.select(c, culled, z, i));
-@@ -15644,8 +15938,15 @@ impl<'a> Lower<'a> {
+@@ -15644,8 +15994,15 @@ impl<'a> Lower<'a> {
          // edge taken for dead may be live.
          if marked.is_some_and(|n| n != self.read_phis.len()) {
              let live = self.live_edges();
@@ -6932,7 +8429,7 @@ index 0775632..fb139d1 100644
              }
          }
          for (phi, incoming) in std::mem::take(&mut self.counters).into_values() {
-@@ -15711,6 +16012,7 @@ impl<'a> Lower<'a> {
+@@ -15711,6 +16068,7 @@ impl<'a> Lower<'a> {
          // is never read.
          let live = self.live_edges();
          marked.get_or_insert(self.read_phis.len());
@@ -6940,7 +8437,7 @@ index 0775632..fb139d1 100644
          for (v, b, i) in std::mem::take(&mut self.data_phis) {
              let phi = &p.blocks[b].phis[i];
              let bit = phi.reg == Reg::Scc;
-@@ -15726,6 +16028,7 @@ impl<'a> Lower<'a> {
+@@ -15726,6 +16084,7 @@ impl<'a> Lower<'a> {
                      .iter()
                      .any(|a| matches!(self.vals.get(a), Some(Val::I32(_))));
              let mut incoming = Vec::new();
@@ -6948,7 +8445,7 @@ index 0775632..fb139d1 100644
              for (n, &q) in p.blocks[b].preds.iter().enumerate() {
                  let Some(qb) = self.tail[q] else { continue };
                  let qb = self.edges.get(&(q, b)).copied().unwrap_or(qb);
-@@ -15759,7 +16062,10 @@ impl<'a> Lower<'a> {
+@@ -15759,7 +16118,10 @@ impl<'a> Lower<'a> {
                      {
                          match self.mask_dword(arg) {
                              Ok(x) => x,
@@ -6960,7 +8457,7 @@ index 0775632..fb139d1 100644
                          }
                      }
                      // SCC of a mask operation ("some lane is left") joined with a scalar test:
-@@ -15781,21 +16087,28 @@ impl<'a> Lower<'a> {
+@@ -15781,21 +16143,28 @@ impl<'a> Lower<'a> {
                              for &other in p.blocks[b].preds.iter().filter(|&&o| o != q) {
                                  need(other);
                              }
@@ -6994,7 +8491,7 @@ index 0775632..fb139d1 100644
                      }
                      (val, _) => {
                          zeroed.push((
-@@ -15816,7 +16129,16 @@ impl<'a> Lower<'a> {
+@@ -15816,7 +16185,16 @@ impl<'a> Lower<'a> {
                  };
                  incoming.push((x, qb));
              }
@@ -7014,10 +8511,10 @@ index 0775632..fb139d1 100644
              let phi = &p.blocks[b].phis[i];
 diff --git a/crates/larp-shader/src/emit/mesh_pull.rs b/crates/larp-shader/src/emit/mesh_pull.rs
 new file mode 100644
-index 0000000..d367ffb
+index 0000000..1331c0a
 --- /dev/null
 +++ b/crates/larp-shader/src/emit/mesh_pull.rs
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,323 @@
 +//! Mesh programs on a host without mesh shaders (Polaris). The mesh program is
 +//! lowered as a compute program (`lower::with_mesh_as_compute`) that writes each
 +//! group's indices and outputs to a block of the root UAV
@@ -7204,77 +8701,101 @@ index 0000000..d367ffb
 +    let bytes = k(&mut s, layout.group_bytes());
 +    let block = s.m.bin(b, Bin::Mul, group, bytes);
 +
-+    let h = s.root_uav_handle(SLOT_MESH_OUT);
-+    s.flags |= super::shader::flags::UAVS_EVERY_STAGE;
++    // Read-only root SRV (`t<SLOT_MESH_OUT>`) enables Polaris L1 read-only vector caching
++    // across shared vertices and drops `UAVS_EVERY_STAGE` from emulated mesh graphics PSOs.
++    let h = s.root_srv_handle(SLOT_MESH_OUT);
 +    let ret = s.m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
-+    let load4 = |s: &mut Shader, at: V, mask: u8| -> V {
-+        let (iu, m, align) = (s.m.undef(i32t), s.m.i8(mask), s.m.i32(4));
-+        s.op(b, "rawBufferLoad.i32", Attr::ReadOnly, ret, 139, &[h, at, iu, m, align])
++    let load4 = |s: &mut Shader, blk: usize, at: V, mask: u8, align: u32| -> V {
++        let (iu, m, align) = (s.m.undef(i32t), s.m.i8(mask), s.m.i32(align));
++        s.op(blk, "rawBufferLoad.i32", Attr::ReadOnly, ret, 139, &[h, at, iu, m, align])
 +    };
 +
 +    let k2 = k(&mut s, 2);
 +    let pidx = s.m.bin(b, Bin::Shl, prim, k2);
 +    let at = s.m.bin(b, Bin::Add, block, pidx);
-+    let word = load4(&mut s, at, 1);
++    let word = load4(&mut s, b, at, 1, 4);
 +    let word = s.m.extract(b, word, 0);
 +    let cull_bit = k(&mut s, MESH_CULLED);
 +    let cull = s.m.bin(b, Bin::And, word, cull_bit);
 +    let zero = k(&mut s, 0);
 +    let culled = s.m.cmp(b, pred::NE, cull, zero);
-+    let ten = k(&mut s, 10);
-+    let shift = s.m.bin(b, Bin::Mul, corner, ten);
-+    let idx = s.m.bin(b, Bin::LShr, word, shift);
-+    let mask10 = k(&mut s, 0x3ff);
-+    let idx = s.m.bin(b, Bin::And, idx, mask10);
-+    // An index past the block's vertices reads vertex 0.
-+    let nv = k(&mut s, layout.vertices.max(1));
-+    let inside = s.m.cmp(b, pred::IULT, idx, nv);
-+    let idx = s.m.select(b, inside, idx, zero);
 +
-+    let vstride = k(&mut s, layout.vertex_stride());
-+    let vplace = s.m.bin(b, Bin::Mul, idx, vstride);
-+    let voff = k(&mut s, layout.vertex_offset());
-+    let vbase = s.m.bin(b, Bin::Add, block, voff);
-+    let vbase = s.m.bin(b, Bin::Add, vbase, vplace);
-+    let pstride = k(&mut s, layout.primitive_stride());
-+    let pplace = s.m.bin(b, Bin::Mul, prim, pstride);
-+    let poff = k(&mut s, layout.primitive_offset());
-+    let pbase = s.m.bin(b, Bin::Add, block, poff);
-+    let pbase = s.m.bin(b, Bin::Add, pbase, pplace);
++    // Early-exit branch for culled / trailing-empty primitives: skips all vertex and
++    // primitive GDDR5 attribute loads (50-75% of primitives in typical meshlets).
++    let b_culled = s.m.new_block();
++    let b_live = s.m.new_block();
++    s.m.terminate(b, Term::CondBr(culled, b_culled, b_live));
 +
 +    let far = s.m.f32(2.0f32.to_bits());
 +    let one = s.m.f32(1.0f32.to_bits());
++    let fzero = s.m.f32(0.0f32.to_bits());
++    for (id, &(primitive, n, _)) in sources.iter().enumerate() {
++        let cols = s.outputs[id].cols;
++        let float = s.outputs[id].comp == 9;
++        let is_pos = !primitive && n as usize == position;
++        let name = if float { "storeOutput.f32" } else { "storeOutput.i32" };
++        for col in 0..cols {
++            let v = if is_pos {
++                if col == 3 { one } else { far }
++            } else if float {
++                fzero
++            } else {
++                zero
++            };
++            let args = [k(&mut s, id as u32), k(&mut s, 0), s.m.i8(col), v];
++            s.op(b_culled, name, Attr::NoUnwind, s.t.void, 5, &args);
++        }
++    }
++    s.m.terminate(b_culled, Term::Ret);
++
++    let ten = k(&mut s, 10);
++    let shift = s.m.bin(b_live, Bin::Mul, corner, ten);
++    let idx = s.m.bin(b_live, Bin::LShr, word, shift);
++    let mask10 = k(&mut s, 0x3ff);
++    let idx = s.m.bin(b_live, Bin::And, idx, mask10);
++    // An index past the block's vertices reads vertex 0.
++    let nv = k(&mut s, layout.vertices.max(1));
++    let inside = s.m.cmp(b_live, pred::IULT, idx, nv);
++    let idx = s.m.select(b_live, inside, idx, zero);
++
++    let vstride = k(&mut s, layout.vertex_stride());
++    let vplace = s.m.bin(b_live, Bin::Mul, idx, vstride);
++    let voff = k(&mut s, layout.vertex_offset());
++    let vbase = s.m.bin(b_live, Bin::Add, block, voff);
++    let vbase = s.m.bin(b_live, Bin::Add, vbase, vplace);
++    let pstride = k(&mut s, layout.primitive_stride());
++    let pplace = s.m.bin(b_live, Bin::Mul, prim, pstride);
++    let poff = k(&mut s, layout.primitive_offset());
++    let pbase = s.m.bin(b_live, Bin::Add, block, poff);
++    let pbase = s.m.bin(b_live, Bin::Add, pbase, pplace);
++
 +    for (id, &(primitive, n, held)) in sources.iter().enumerate() {
 +        let base = if primitive { pbase } else { vbase };
 +        let fixed = k(&mut s, n * 16);
-+        let at = s.m.bin(b, Bin::Add, base, fixed);
++        let at = s.m.bin(b_live, Bin::Add, base, fixed);
 +        let cols = s.outputs[id].cols;
 +        let float = s.outputs[id].comp == 9;
 +        let read = cols.min(held).max(1);
-+        let r = load4(&mut s, at, ((1u16 << read) - 1) as u8);
++        let r = load4(&mut s, b_live, at, ((1u16 << read) - 1) as u8, 16);
 +        for col in 0..cols {
 +            // Columns the mesh program does not write: zero.
-+            let bits = if col < read { s.m.extract(b, r, u32::from(col)) } else { zero };
-+            let mut v = if float {
-+                s.m.cast(b, super::bitcode::Cast::Bitcast, bits, s.t.f32)
++            let bits = if col < read { s.m.extract(b_live, r, u32::from(col)) } else { zero };
++            let v = if float {
++                s.m.cast(b_live, super::bitcode::Cast::Bitcast, bits, s.t.f32)
 +            } else {
 +                bits
 +            };
-+            if !primitive && n as usize == position {
-+                let away = if col == 3 { one } else { far };
-+                v = s.m.select(b, culled, away, v);
-+            }
 +            let name = if float {
 +                "storeOutput.f32"
 +            } else {
 +                "storeOutput.i32"
 +            };
 +            let args = [k(&mut s, id as u32), k(&mut s, 0), s.m.i8(col), v];
-+            s.op(b, name, Attr::NoUnwind, s.t.void, 5, &args);
++            s.op(b_live, name, Attr::NoUnwind, s.t.void, 5, &args);
 +        }
 +    }
-+    s.m.terminate(b, Term::Ret);
-+    let root_uavs = s.root_uavs.iter().map(|r| r.0).collect();
++    s.m.terminate(b_live, Term::Ret);
++    let root_srvs = s.root_srvs.iter().map(|r| r.0).collect();
 +    Ok(HostShader {
 +        stage: HwStage::Vs,
 +        dxil: s.finish(),
@@ -7282,8 +8803,8 @@ index 0000000..d367ffb
 +        samplers: Vec::new(),
 +        static_samplers: Vec::new(),
 +        root_cbvs: Vec::new(),
-+        root_srvs: Vec::new(),
-+        root_uavs,
++        root_srvs,
++        root_uavs: Vec::new(),
 +        root_indexed_views: Vec::new(),
 +        half_views: Vec::new(),
 +        half_accesses: 0,

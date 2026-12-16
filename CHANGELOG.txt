@@ -1,7 +1,23 @@
-﻿LMSCENOVA - LARP CHANGELOG
-==========================
+﻿VAGENIS580 CHANGELOG
+====================
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
+
+== 1.1.0 (Vagenis580 — Deferred Heapfeed Coalescing, 128-bit Mesh Stores, Fat LTO & Clean Visuals) ==
+- Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):
+  - `written()` records `[from, to)` ranges without locking `Staging::cut` or copying under the mutex; at send (`drain_for_send`), contiguous/near ranges (gap <= 4096 B, never crossing `cards_own`) are merged into <= 4 MB sequential blocks.
+  - Cut per-frame `CopyBufferRegion`s from **7,110–8,836 down to 100–106 blocks/frame** (-98.8% SDMA commands), reducing CPU `preparing` from 8.4–13.6 ms to **6.5–7.0 ms** and halving frame-to-frame jitter (**0.8–1.4 ms**).
+- Vectorized 128-bit Emulated Mesh Stores (`lower.rs` + `mesh_pull.rs`):
+  - `mac_group_base` hoists `groupId.x * group_bytes` once into entry-block SGPRs; `emit_export` batches contiguous channels into a single 128-bit `rawBufferStore.i32` (`align=16`) instead of 4 scalar stores (-75% VMEM store instructions).
+  - `mesh_pull.rs` upgraded to `align=16` attribute loads.
+- Barrier Coalescing, Polaris-Safe `LARP_RT_SKIP_DEAD=1` & `fat LTO`:
+  - `barriers.rs::Read::coalesce()` collapses redundant/subsumed global barriers within the same `Barrier()` call.
+  - `LARP_RT_SKIP_DEAD=1` skips `CSGenerateHairVB` safely on Polaris (no white screen).
+  - `Cargo.toml` switched to `lto = "fat"` + `codegen-units = 1`, alongside zero-alloc `mesh_queue` and `MeshBatch::last_args` deduplication in `draw.rs`.
+- `ambient.rs` & Calibrated RX 580 Preset:
+  - `gather_fast` `32×18` grid (4x fewer iterations/barriers), `raise` with 6 precomputed golden-angle taps and hoisted `GetDimensions`, `clamp_spec` outdoor fast-path.
+  - Clean visuals: spotless foliage, smooth night sky, clean streetlight pools (`rt_local_shadows = medium`), `1280x720` + `mesh_bank_mb = 128` (`6.78 / 7.40 GB` VRAM, 0 `vkd3d.log` errors).
+- `Vagenis580.exe` placed directly in the main package folder with clean branding.
 
 == 1.0.0 (Vagenis580 — Stable RX 580 8 GB Release: Indexed Mesh-as-VS, Polaris L1 Direct & Descriptor Hardening) ==
 - Indexed Mesh-as-Vertex-Shader Rewrite (`LARP_MESH_VS`, default ON):

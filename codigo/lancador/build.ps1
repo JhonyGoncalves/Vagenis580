@@ -1,4 +1,4 @@
-# Compiles LMScenova-Larp.exe (WPF, .NET Framework 4.8, which Windows 10 1903+ and 11 have) with the
+# Compiles Vagenis580.exe (WPF, .NET Framework 4.8, which Windows 10 1903+ and 11 have) with the
 # Roslyn C# compiler of Visual Studio 2022 (Build Tools). Nothing is downloaded.
 #
 #   powershell -ExecutionPolicy Bypass -File build.ps1 [-Out <folder>]
@@ -16,6 +16,6 @@ $refs = @(
 & $csc.FullName /nologo /target:winexe /platform:anycpu /optimize+ /langversion:latest /nullable:disable `
     /win32icon:"$here\larp-rx580.ico" /win32manifest:"$here\app.manifest" `
     /resource:"$here\MainWindow.xaml,MainWindow.xaml" /resource:"$here\larp-rx580.ico,larp-rx580.ico" `
-    @refs /out:"$Out\LMScenova-Larp.exe" "$here\Launcher.cs"
+    @refs /out:"$Out\Vagenis580.exe" "$here\Launcher.cs"
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
-Get-Item "$Out\LMScenova-Larp.exe" | Select-Object FullName, Length
+Get-Item "$Out\Vagenis580.exe" | Select-Object FullName, Length

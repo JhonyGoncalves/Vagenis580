@@ -1,14 +1,13 @@
-// LMScenova-Larp.exe: the launcher of the larp RX 580 test build.
-// Copyright (C) 2026 the larp RX 580 port. GPL-3.0-or-later (see licencas\).
+// Vagenis580.exe: the launcher of the larp RX 580 test build.
+// Copyright (C) 2026 Vagenis580 / larp RX 580 port. GPL-3.0-or-later (see licencas\).
 //
 // In place of configure.cmd + series-s.cmd (configure.ps1, launch-vkd3d.ps1): picks the game's folder
 // once (the Windows folder picker), keeps it in game-dir.txt, and starts bin\Scenova-Larp.exe (the larp) run with the
-// RX 580 environment of launch-vkd3d.ps1 (its defaults, none of its RX580_* test switches), without a
-// console, its output in logs\play.log. Errors show in the window. options.ini keeps the console, the
-// frame rate and the stream budget. The first start writes data\7952987A\settings.ini with lighter
-// settings when there is none.
+// RX 580 environment of launch-vkd3d.ps1, without a console, its output in logs\play.log. Errors show in the window.
+// options.ini keeps the console, the frame rate and the stream budget. The first start writes data\7952987A\settings.ini
+// with lighter settings when there is none.
 //
-// LMScenova-Larp.exe --dry-run: everything but starting the game; the command line and the environment go
+// Vagenis580.exe --dry-run: everything but starting the game; the command line and the environment go
 // to logs\launch-plan.txt.
 
 using System;
@@ -34,13 +33,13 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-[assembly: AssemblyTitle("LMScenova - Larp")]
-[assembly: AssemblyProduct("LMScenova - Larp")]
-[assembly: AssemblyDescription("Lançador do larp para AMD RX 580")]
+[assembly: AssemblyTitle("Vagenis580")]
+[assembly: AssemblyProduct("Vagenis580")]
+[assembly: AssemblyDescription("Lançador Vagenis580 do larp para AMD RX 580")]
 [assembly: AssemblyCopyright("GPL-3.0-or-later")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("0.9.8.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-pre.8")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1.0")]
 
 namespace LarpRx580
 {
@@ -52,7 +51,7 @@ namespace LarpRx580
             L.Init(AppContext.BaseDirectory.TrimEnd('\\'));
             bool created;
             bool afterUpdate = args.Contains("--after-update");
-            using var mutex = new Mutex(true, @"Local\LMScenovaLarpLauncher", out created);
+            using var mutex = new Mutex(true, @"Local\Vagenis580Launcher", out created);
             if (!created)
             {
                 // The name can outlive its owner (another copy still showing the message below keeps it):
@@ -62,8 +61,8 @@ namespace LarpRx580
             }
             if (!created)
             {
-                MessageBox.Show(L.T("O LMScenova - Larp já está aberto (ou o jogo está rodando). Feche-o antes de abrir de novo."),
-                    "LMScenova - Larp", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(L.T("O Vagenis580 já está aberto (ou o jogo está rodando). Feche-o antes de abrir de novo."),
+                    "Vagenis580", MessageBoxButton.OK, MessageBoxImage.Information);
                 return 1;
             }
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
@@ -91,7 +90,7 @@ namespace LarpRx580
             }
             catch (Exception) { }
             MessageBox.Show(L.T("O lançador teve um erro inesperado e vai fechar:\n\n{0}\n\nOs detalhes estão em logs\\launcher-error.txt. Mande esse arquivo com o relato.", e.Message),
-                "LMScenova - Larp", MessageBoxButton.OK, MessageBoxImage.Error);
+                "Vagenis580", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -104,7 +103,7 @@ namespace LarpRx580
         const string GameDirFile = "game-dir.txt";
 
         const string SettingsSeed =
-@"; Opções iniciais do LMScenova - Larp, criadas pelo LMScenova-Larp.exe na primeira vez que o jogo
+@"; Opções iniciais do Vagenis580, criadas pelo Vagenis580.exe na primeira vez que o jogo
 ; foi aberto: o preset leve com que a RX 580 de 8 GB foi testada (9 a 18 fps). O menu F10 mostra
 ; todas as opções e grava as mudanças aqui. O botão Voltar às opções leves (Opções, no lançador) volta
 ; a estas. A resolução fica a do jogo; os quadros por segundo vêm do lançador.
@@ -118,6 +117,9 @@ frame_generation = off
 ; Texturas dois níveis abaixo: sem isso a memória da placa enche e as texturas somem.
 texture_detail = 2 levels down
 motion_blur = off
+lens_flares = off
+vignette = off
+film_grain = off
 
 [untested]
 ; Tudo no mínimo: sombras, luz, reflexos, água, árvores, cabelo, volumétricos e ray tracing.
@@ -137,6 +139,7 @@ volumetrics_quality = low
 water_quality = low
 alpha_transmission = low
 bvh_quality = low
+damage_models_enabled = off
 decal_quality = low
 decoration_texture_shift = 0
 deepsurface_quality = low
@@ -146,13 +149,22 @@ grass_lod = 0.25
 hair_gpu_memory_budget = low
 hair_simulation_quality = low
 object_detail_distance = 0.5
+texture_distance_all = 0.5
+texture_distance_high_mat = 0.0625
+texture_distance_medium_mat = 0.125
+texture_distance_low_mat = 0.25
+texture_distance_buildings = 0.25
+texture_distance_objects = 0.25
+texture_distance_hd_models = 0.25
+texture_distance_lone_hd = 0.25
 small_cull_threshold = 4
 texture_streaming_quality = low
+lens_flares_screen_res_div_exponent = 4
 people_texture_limit = low
 people_props_texture_limit = low
 pom_quality = low
 rt_directional_shadows = low
-rt_local_shadows = low
+rt_local_shadows = medium
 rt_lod_light_shadows = off
 rt_dynamic_shadows = off
 shadow_alpha_shadow_quality = low
@@ -165,6 +177,7 @@ ssro_sample_count = 1
 tree_quality = low
 tree_tessellation_enabled = off
 imposter_quality = low
+vehicle_lod_bias = -1
 vehicle_texture_limit = low
 vehicle_hd_count = 0
 volumetrics_lighting_quality = low
@@ -177,7 +190,9 @@ water_simulation_quality = low
 water_surface_wave_sim_quality = low
 water_tessellation_quality = low
 weapon_texture_limit = low
+world_height_shadow_quality = 0
 map_msaa = off
+vrs_enabled = off
 timecycle_quality = low
 ";
 
@@ -278,6 +293,41 @@ timecycle_quality = low
             Get<RadioButton>("OptTexDim1024").Checked += (s, e) => { if (!loading) { options.MaxTexDim = "1024"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptFgOff").Checked += (s, e) => { if (!loading) { options.FrameGen = "off"; SaveOptions(); ShowOptions(); } };
             Get<RadioButton>("OptFgFsr").Checked += (s, e) => { if (!loading) { options.FrameGen = "fsr"; SaveOptions(); ShowOptions(); } };
+            Get<Button>("PresetUltraLow").Click += (s, e) => ApplyPreset("1280x720", "ultra performance", "0.25", "4", "0.25", "0.25", "0", "1024");
+            Get<Button>("PresetBalanced").Click += (s, e) => ApplyPreset("1664x936", "performance", "0.5", "4", "0.25", "0.5", "0", "2048");
+            Get<Button>("PresetQuality").Click += (s, e) => ApplyPreset("1920x1080", "balanced", "0.75", "2", "0.5", "0.75", "2", "2048");
+            Get<RadioButton>("OptResDefault").Checked += (s, e) => { if (!loading) { options.Resolution = "default"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptRes720").Checked += (s, e) => { if (!loading) { options.Resolution = "1280x720"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptRes936").Checked += (s, e) => { if (!loading) { options.Resolution = "1664x936"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptRes1080").Checked += (s, e) => { if (!loading) { options.Resolution = "1920x1080"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFsrUltraPerf").Checked += (s, e) => { if (!loading) { options.UpscalerMode = "ultra performance"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFsrPerf").Checked += (s, e) => { if (!loading) { options.UpscalerMode = "performance"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFsrBal").Checked += (s, e) => { if (!loading) { options.UpscalerMode = "balanced"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptFsrQual").Checked += (s, e) => { if (!loading) { options.UpscalerMode = "quality"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptLod025").Checked += (s, e) => { if (!loading) { options.ObjectDetail = "0.25"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptLod050").Checked += (s, e) => { if (!loading) { options.ObjectDetail = "0.5"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptLod075").Checked += (s, e) => { if (!loading) { options.ObjectDetail = "0.75"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptLod100").Checked += (s, e) => { if (!loading) { options.ObjectDetail = "1"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptCull4").Checked += (s, e) => { if (!loading) { options.SmallCull = "4"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptCull2").Checked += (s, e) => { if (!loading) { options.SmallCull = "2"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptCull1").Checked += (s, e) => { if (!loading) { options.SmallCull = "1"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptCull0").Checked += (s, e) => { if (!loading) { options.SmallCull = "0"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptGrass025").Checked += (s, e) => { if (!loading) { options.GrassLod = "0.25"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptGrass050").Checked += (s, e) => { if (!loading) { options.GrassLod = "0.5"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptGrass075").Checked += (s, e) => { if (!loading) { options.GrassLod = "0.75"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptGrass100").Checked += (s, e) => { if (!loading) { options.GrassLod = "1"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDist025").Checked += (s, e) => { if (!loading) { options.TextureDistance = "0.25"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDist050").Checked += (s, e) => { if (!loading) { options.TextureDistance = "0.5"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDist075").Checked += (s, e) => { if (!loading) { options.TextureDistance = "0.75"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptTexDist100").Checked += (s, e) => { if (!loading) { options.TextureDistance = "1"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptVeh0").Checked += (s, e) => { if (!loading) { options.VehicleHdCount = "0"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptVeh1").Checked += (s, e) => { if (!loading) { options.VehicleHdCount = "1"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptVeh2").Checked += (s, e) => { if (!loading) { options.VehicleHdCount = "2"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptVeh4").Checked += (s, e) => { if (!loading) { options.VehicleHdCount = "4"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptOptiOff").Checked += (s, e) => { if (!loading) { options.OptiMode = "off"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptOptiTier1").Checked += (s, e) => { if (!loading) { options.OptiMode = "tier1"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptOptiTier2").Checked += (s, e) => { if (!loading) { options.OptiMode = "tier2"; SaveOptions(); ShowOptions(); } };
+            Get<RadioButton>("OptOptiTier3").Checked += (s, e) => { if (!loading) { options.OptiMode = "tier3"; SaveOptions(); ShowOptions(); } };
 
             options = Options.Read(Path.Combine(root, "options.ini"), out var optionsError);
             ShowOptions();
@@ -288,7 +338,7 @@ timecycle_quality = low
             if (!File.Exists(Path.Combine(bin, CoreExe)))
             {
                 ShowBanner(Tone.Error, L.T("Falta o bin\\{0}", CoreExe),
-                    L.T("Não achei bin\\{0} ao lado do lançador, em {1}. Extraia o zip INTEIRO para uma pasta e abra o LMScenova-Larp.exe de dentro dela (não direto de dentro do zip).", CoreExe, root), false);
+                    L.T("Não achei bin\\{0} ao lado do lançador, em {1}. Extraia o zip INTEIRO para uma pasta e abra o Vagenis580.exe de dentro dela (não direto de dentro do zip).", CoreExe, root), false);
                 Get<Button>("PlayButton").IsEnabled = false;
             }
             else if (optionsError != null)
@@ -396,6 +446,38 @@ timecycle_quality = low
             Get<RadioButton>("OptTexDim1024").IsChecked = options.MaxTexDim == "1024";
             Get<RadioButton>("OptFgOff").IsChecked = options.FrameGen == "off";
             Get<RadioButton>("OptFgFsr").IsChecked = options.FrameGen == "fsr";
+            Get<RadioButton>("OptResDefault").IsChecked = options.Resolution == "default";
+            Get<RadioButton>("OptRes720").IsChecked = options.Resolution == "1280x720";
+            Get<RadioButton>("OptRes936").IsChecked = options.Resolution == "1664x936";
+            Get<RadioButton>("OptRes1080").IsChecked = options.Resolution == "1920x1080";
+            Get<RadioButton>("OptFsrUltraPerf").IsChecked = options.UpscalerMode == "ultra performance";
+            Get<RadioButton>("OptFsrPerf").IsChecked = options.UpscalerMode == "performance";
+            Get<RadioButton>("OptFsrBal").IsChecked = options.UpscalerMode == "balanced";
+            Get<RadioButton>("OptFsrQual").IsChecked = options.UpscalerMode == "quality";
+            Get<RadioButton>("OptLod025").IsChecked = options.ObjectDetail == "0.25";
+            Get<RadioButton>("OptLod050").IsChecked = options.ObjectDetail == "0.5";
+            Get<RadioButton>("OptLod075").IsChecked = options.ObjectDetail == "0.75";
+            Get<RadioButton>("OptLod100").IsChecked = options.ObjectDetail == "1";
+            Get<RadioButton>("OptCull4").IsChecked = options.SmallCull == "4";
+            Get<RadioButton>("OptCull2").IsChecked = options.SmallCull == "2";
+            Get<RadioButton>("OptCull1").IsChecked = options.SmallCull == "1";
+            Get<RadioButton>("OptCull0").IsChecked = options.SmallCull == "0";
+            Get<RadioButton>("OptGrass025").IsChecked = options.GrassLod == "0.25";
+            Get<RadioButton>("OptGrass050").IsChecked = options.GrassLod == "0.5";
+            Get<RadioButton>("OptGrass075").IsChecked = options.GrassLod == "0.75";
+            Get<RadioButton>("OptGrass100").IsChecked = options.GrassLod == "1";
+            Get<RadioButton>("OptTexDist025").IsChecked = options.TextureDistance == "0.25";
+            Get<RadioButton>("OptTexDist050").IsChecked = options.TextureDistance == "0.5";
+            Get<RadioButton>("OptTexDist075").IsChecked = options.TextureDistance == "0.75";
+            Get<RadioButton>("OptTexDist100").IsChecked = options.TextureDistance == "1";
+            Get<RadioButton>("OptVeh0").IsChecked = options.VehicleHdCount == "0";
+            Get<RadioButton>("OptVeh1").IsChecked = options.VehicleHdCount == "1";
+            Get<RadioButton>("OptVeh2").IsChecked = options.VehicleHdCount == "2";
+            Get<RadioButton>("OptVeh4").IsChecked = options.VehicleHdCount == "4";
+            Get<RadioButton>("OptOptiOff").IsChecked = options.OptiMode == "off";
+            Get<RadioButton>("OptOptiTier1").IsChecked = options.OptiMode == "tier1";
+            Get<RadioButton>("OptOptiTier2").IsChecked = options.OptiMode == "tier2";
+            Get<RadioButton>("OptOptiTier3").IsChecked = options.OptiMode == "tier3";
             loading = false;
         }
 
@@ -505,7 +587,7 @@ timecycle_quality = low
             {
                 if (game == null)
                     ShowBanner(Tone.Info, L.T("Escolha a pasta do jogo para jogar"),
-                        L.T("O LMScenova - Larp não traz nenhum arquivo do jogo: ele usa a sua própria cópia (build 1.0.2.1). Clique em Escolher a pasta do jogo e mostre a pasta onde está {0}.", GameExe), false);
+                        L.T("O Vagenis580 não traz nenhum arquivo do jogo: ele usa a sua própria cópia (build 1.0.2.1). Clique em Escolher a pasta do jogo e mostre a pasta onde está {0}.", GameExe), false);
                 return false;
             }
             var found = FindGame(picked);
@@ -533,7 +615,9 @@ timecycle_quality = low
         sealed class Options
         {
             public string Console = "series-s", FrameRate = "30", StreamBudget = "2560", Language = "auto",
-                MeshBankMb = "96", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", FrameGen = "off", GpuFaultDebug = "off";
+                MeshBankMb = "128", MeshBarrier = "default", ComputeWaitMs = "50", MaxTexDim = "2048", FrameGen = "off", GpuFaultDebug = "off",
+                Resolution = "default", UpscalerMode = "performance", ObjectDetail = "0.5", SmallCull = "4",
+                GrassLod = "0.25", TextureDistance = "0.5", VehicleHdCount = "0", OptiMode = "off";
 
             public static Options Read(string file, out string error)
             {
@@ -558,6 +642,14 @@ timecycle_quality = low
                     else if (key == "compute_wait_ms" && (value == "50" || value == "0")) o.ComputeWaitMs = value;
                     else if (key == "max_tex_dim" && (value == "default" || value == "2048" || value == "1024")) o.MaxTexDim = value;
                     else if (key == "frame_gen" && (value == "off" || value == "fsr")) o.FrameGen = value;
+                    else if (key == "resolution" && (value == "default" || value == "1280x720" || value == "1664x936" || value == "1920x1080")) o.Resolution = value;
+                    else if (key == "upscaler_mode" && (value == "ultra performance" || value == "performance" || value == "balanced" || value == "quality")) o.UpscalerMode = value;
+                    else if (key == "object_detail" && (value == "0.25" || value == "0.5" || value == "0.75" || value == "1")) o.ObjectDetail = value;
+                    else if (key == "small_cull" && (value == "0" || value == "1" || value == "2" || value == "4")) o.SmallCull = value;
+                    else if (key == "grass_lod" && (value == "0.25" || value == "0.5" || value == "0.75" || value == "1")) o.GrassLod = value;
+                    else if (key == "texture_distance" && (value == "0.25" || value == "0.5" || value == "0.75" || value == "1")) o.TextureDistance = value;
+                    else if (key == "vehicle_hd_count" && (value == "0" || value == "1" || value == "2" || value == "4")) o.VehicleHdCount = value;
+                    else if (key == "opti_mode" && (value == "off" || value == "tier1" || value == "tier2" || value == "tier3")) o.OptiMode = value;
                     else if (key == "gpu_fault_debug" && (value == "off" || value == "on")) o.GpuFaultDebug = value;
                     else error = error ?? L.T("Linha {0} não vale: \"{1}\".", n, raw.Trim());
                 }
@@ -567,7 +659,7 @@ timecycle_quality = low
             public static bool ValidBudget(string v) => v == "default" || Regex.IsMatch(v, "^[1-9][0-9]{0,6}$");
 
             public string Text() =>
-                "; Opções do LMScenova-Larp.exe (branch Vagenis580): a página Opções do lançador grava este arquivo.\r\n" +
+                "; Opções do Vagenis580.exe: a página Opções do lançador grava este arquivo.\r\n" +
                 ";\r\n" +
                 "; console: series-s (usa menos memória de vídeo, melhor para 8 GB) ou series-x.\r\n" +
                 "; frame_rate: 30, 40 ou 60 quadros por segundo; vence o limite do menu F10.\r\n" +
@@ -580,7 +672,28 @@ timecycle_quality = low
                 "; gpu_fault_debug: off ou on (ativa VKD3D_CONFIG=fault para diagnosticar travamentos da GPU).\r\n" +
                 "\r\nconsole = " + Console + "\r\nframe_rate = " + FrameRate + "\r\nstream_budget = " + StreamBudget +
                 "\r\nlanguage = " + Language + "\r\nmesh_bank_mb = " + MeshBankMb +
-                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\nmax_tex_dim = " + MaxTexDim + "\r\nframe_gen = " + FrameGen + "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
+                "\r\nmesh_barrier = " + MeshBarrier + "\r\ncompute_wait_ms = " + ComputeWaitMs + "\r\nmax_tex_dim = " + MaxTexDim +
+                "\r\nframe_gen = " + FrameGen + "\r\nresolution = " + Resolution + "\r\nupscaler_mode = " + UpscalerMode +
+                "\r\nobject_detail = " + ObjectDetail + "\r\nsmall_cull = " + SmallCull + "\r\ngrass_lod = " + GrassLod +
+                "\r\ntexture_distance = " + TextureDistance + "\r\nvehicle_hd_count = " + VehicleHdCount +
+                "\r\nopti_mode = " + OptiMode +
+                "\r\ngpu_fault_debug = " + GpuFaultDebug + "\r\n";
+        }
+
+        void ApplyPreset(string res, string fsr, string lod, string cull, string grass, string texDist, string veh, string texDim)
+        {
+            options.Resolution = res;
+            options.UpscalerMode = fsr;
+            options.ObjectDetail = lod;
+            options.SmallCull = cull;
+            options.GrassLod = grass;
+            options.TextureDistance = texDist;
+            options.VehicleHdCount = veh;
+            options.MaxTexDim = texDim;
+            SaveOptions();
+            ShowOptions();
+            ShowBanner(Tone.Info, L.T("Preset gráfico aplicado"),
+                L.T("Resolução {0}, FSR {1}, LOD {2}, Culling {3}, Grama {4}, Texturas {5} px. Vale a partir do próximo Jogar.", res, fsr, lod, cull, grass, texDim), false);
         }
 
         void SaveOptions()
@@ -653,12 +766,47 @@ timecycle_quality = low
             if (!File.Exists(SettingsFile)) return;
             try
             {
-                var want = options.FrameGen == "fsr" ? "2x" : "off";
                 var text = File.ReadAllText(SettingsFile);
-                var updated = Regex.Replace(text, @"(?m)^(\s*frame_generation\s*=\s*).*$", "$1" + want);
+                var updated = text.Replace("\r\n", "\n").Replace("\r", "\n");
+                // Remove corrupted "$1..." lines left by the previous Regex "$1"+digit bug.
+                updated = Regex.Replace(updated, @"(?m)^\s*\$1[^\n]*\n?", "");
+                updated = SetIniKey(updated, "[picture]", "frame_generation", options.FrameGen == "fsr" ? "2x" : "off");
+                updated = SetIniKey(updated, "[picture]", "upscaler_mode", options.UpscalerMode);
+                updated = SetIniKey(updated, "[picture]", "lens_flares", "off");
+                updated = SetIniKey(updated, "[picture]", "vignette", "off");
+                updated = SetIniKey(updated, "[picture]", "film_grain", "off");
+                if (options.Resolution != "default") updated = SetIniKey(updated, "[picture]", "resolution", options.Resolution);
+                updated = SetIniKey(updated, "[untested]", "lens_flares_screen_res_div_exponent", "4");
+                updated = SetIniKey(updated, "[untested]", "object_detail_distance", options.ObjectDetail);
+                updated = SetIniKey(updated, "[untested]", "small_cull_threshold", options.SmallCull);
+                updated = SetIniKey(updated, "[untested]", "grass_lod", options.GrassLod);
+                updated = SetIniKey(updated, "[untested]", "texture_distance_all", options.TextureDistance);
+                updated = SetIniKey(updated, "[untested]", "texture_distance_high_mat", "0.0625");
+                updated = SetIniKey(updated, "[untested]", "texture_distance_medium_mat", "0.125");
+                updated = SetIniKey(updated, "[untested]", "texture_distance_low_mat", "0.25");
+                updated = SetIniKey(updated, "[untested]", "texture_distance_buildings", "0.25");
+                updated = SetIniKey(updated, "[untested]", "texture_distance_objects", "0.25");
+                updated = SetIniKey(updated, "[untested]", "texture_distance_hd_models", "0.25");
+                updated = SetIniKey(updated, "[untested]", "texture_distance_lone_hd", "0.25");
+                updated = SetIniKey(updated, "[untested]", "vehicle_lod_bias", "-1");
+                updated = SetIniKey(updated, "[untested]", "damage_models_enabled", "off");
+                updated = SetIniKey(updated, "[untested]", "world_height_shadow_quality", "0");
+                updated = SetIniKey(updated, "[untested]", "vrs_enabled", "off");
+                updated = SetIniKey(updated, "[untested]", "rt_local_shadows", "medium");
+                updated = SetIniKey(updated, "[untested]", "vehicle_hd_count", options.VehicleHdCount);
+                updated = updated.Replace("\n", "\r\n");
                 if (updated != text) File.WriteAllText(SettingsFile, updated, new UTF8Encoding(false));
             }
             catch (Exception) { }
+        }
+
+        static string SetIniKey(string text, string section, string key, string value)
+        {
+            var rx = new Regex(@"(?m)^([ \t]*" + Regex.Escape(key) + @"[ \t]*=[ \t]*)[^\r\n]*");
+            if (rx.IsMatch(text)) return rx.Replace(text, m => m.Groups[1].Value + value, 1);
+            var secRx = new Regex(@"(?m)^([ \t]*" + Regex.Escape(section) + @"[ \t]*)$");
+            if (secRx.IsMatch(text)) return secRx.Replace(text, m => m.Groups[1].Value + "\n" + key + " = " + value, 1);
+            return text.TrimEnd() + "\n\n" + section + "\n" + key + " = " + value + "\n";
         }
 
         void ResetGraphics()
@@ -748,14 +896,14 @@ timecycle_quality = low
                 ("LARP_AMBIENT_HOLD", "0.65"),
                 ("LARP_AMBIENT_FLOOR", "0.09"),
                 ("LARP_EXPOSURE", "0.60"),
-                // Verified on RX 580 (pre.8): LARP_RT_SKIP_DEAD=1 skips CS_ScreenProbes_TraceRays_BVH
-                // and causes a white screen from uninitialized probe buffers. Must stay 0!
-                ("LARP_RT_SKIP_DEAD", "0"),
-                // Mesh emulation, from the 02:26 core on (an older core ignores the bank and must not get the
-                // group count: there it is part of every pipeline's identity, so all shaders would be rebuilt).
-                // Vagenis580: default 128 MB per bank (256 MB total instead of 384 MB) to ease 8 GB VRAM pressure.
+                // Polaris-safe level 1: skips only CSGenerateHairVB (pure RT BLAS hair VB);
+                // keeps CS_ScreenProbes_TraceRays_BVH (level 2+) to avoid white screen on RX 580.
+                ("LARP_RT_SKIP_DEAD", "1"),
+                // Mesh emulation: 128 MB bank (256 MB total, keeps safe VRAM headroom below the 7.2 GB
+                // WDDM eviction cliff on RX 580 8 GB) + 256 groups/draw + 128 batch cap.
                 ("LARP_MESH_BANK_MB", options.MeshBankMb),
-                ("LARP_MESH_BATCH_GROUPS", "704"),
+                ("LARP_MESH_BATCH_GROUPS", "256"),
+                ("LARP_MESH_BATCH", "128"),
                 ("LARP_PRELOAD_THREADS", threads.ToString()),
                 // Vagenis580: "err" avoids 20+ MB/session of Polaris 64KB->256KB alignment warning spam in vkd3d.log.
                 ("VKD3D_DEBUG", "err"),
@@ -768,6 +916,15 @@ timecycle_quality = low
             if (options.ComputeWaitMs != "0") env["LARP_COMPUTE_WAIT_MS"] = options.ComputeWaitMs;
             if (options.MaxTexDim != "default") env["LARP_MAX_TEX_DIM"] = options.MaxTexDim;
             if (options.FrameGen == "fsr") env["LARP_FRAME_GENERATOR"] = "fsr";
+            if (options.Resolution != "default") env["LARP_RESOLUTION"] = options.Resolution;
+            // Note: never skip phase 18 (reflection map), 21..26 (shadow maps), 40/41 (rain/wetness
+            // collision heightmap — causes foliage sparkle/bloom artifacts), or 74 (g-buffer decals).
+            if (options.OptiMode == "tier1")
+                env["LARP_SKIP_PHASES"] = "46,47,48,43,59,38,44";
+            else if (options.OptiMode == "tier2")
+                env["LARP_SKIP_PHASES"] = "46,47,48,43,59,38,44";
+            else if (options.OptiMode == "tier3")
+                env["LARP_SKIP_PHASES"] = "46,47,48,43,59,38,44,77";
             if (options.GpuFaultDebug == "on") env["VKD3D_CONFIG"] = "fault";
             return env;
         }
@@ -928,7 +1085,7 @@ timecycle_quality = low
         // and a failure moves them all back. data\, cache\, logs\, game-dir.txt and an existing
         // options.ini are never touched. Then the new launcher starts (--after-update) and this one
         // closes. Offline, a private repository or any other failure of the check: nothing is said.
-        // LMSCENOVA_UPDATE_URL points the check at another release JSON (tests only).
+        // VAGENIS580_UPDATE_URL points the check at another release JSON (tests only).
 
         const string Repo = "JhonyGoncalves/Vagenis580";
 
@@ -1001,7 +1158,7 @@ timecycle_quality = low
                 if (manual) SetNote("Não sei a versão deste pacote (falta o version.txt).");
                 return;
             }
-            var test = Environment.GetEnvironmentVariable("LMSCENOVA_UPDATE_URL");
+            var test = Environment.GetEnvironmentVariable("VAGENIS580_UPDATE_URL");
             bool testing = !string.IsNullOrWhiteSpace(test);
             var api = testing ? test.Trim() : "https://api.github.com/repos/" + Repo + "/releases/latest";
             checking = true;
@@ -1034,7 +1191,7 @@ timecycle_quality = low
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "LMScenova-Larp-launcher";
+            req.UserAgent = "Vagenis580-launcher";
             req.Timeout = timeoutMs;
             req.ReadWriteTimeout = timeoutMs;
             return req;
@@ -1060,7 +1217,7 @@ timecycle_quality = low
                 var name = asset.TryGetValue("name", out var n) ? n as string : null;
                 var url = asset.TryGetValue("browser_download_url", out var u) ? u as string : null;
                 if (name == null || url == null) continue;
-                if (!name.StartsWith("LMScenova-Larp", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!name.StartsWith("Vagenis580", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!testing && !url.StartsWith("https://github.com/" + Repo + "/releases/download/", StringComparison.Ordinal)) continue;
                 var digest = asset.TryGetValue("digest", out var d) ? d as string : null;
                 var sha = digest != null && digest.StartsWith("sha256:", StringComparison.Ordinal) ? digest.Substring(7).ToLowerInvariant() : null;
@@ -1217,8 +1374,8 @@ timecycle_quality = low
                     entry.ExtractToFile(target, true);
                 }
             }
-            if (!File.Exists(Path.Combine(stage, "LMScenova-Larp.exe")) || !File.Exists(Path.Combine(stage, "version.txt")))
-                throw new InvalidDataException(L.T("O zip baixado não parece ser do LMScenova - Larp."));
+            if (!File.Exists(Path.Combine(stage, "Vagenis580.exe")) || !File.Exists(Path.Combine(stage, "version.txt")))
+                throw new InvalidDataException(L.T("O zip baixado não parece ser do Vagenis580."));
 
             var backup = Path.Combine(dir, "backup");
             if (Directory.Exists(backup)) Directory.Delete(backup, true);
@@ -1268,7 +1425,7 @@ timecycle_quality = low
             }
             try
             {
-                Process.Start(new ProcessStartInfo(Path.Combine(root, "LMScenova-Larp.exe"), "--after-update") { UseShellExecute = false, WorkingDirectory = root });
+                Process.Start(new ProcessStartInfo(Path.Combine(root, "Vagenis580.exe"), "--after-update") { UseShellExecute = false, WorkingDirectory = root });
             }
             catch (Exception e)
             {
@@ -1503,7 +1660,7 @@ timecycle_quality = low
             ["Cada relato ajuda a deixar o port melhor."] = "Every report helps make the port better.",
             ["Como relatar"] = "How to report",
             ["1.  Logo depois do problema, sem abrir o jogo de novo, clique em Juntar os logs. O zip sai na pasta logs, sem o seu nome de usuário do Windows."] = "1.  Right after the problem, without opening the game again, click Collect the logs. The zip goes into the logs folder, without your Windows user name.",
-            ["2.  Mande o zip para quem te passou o LMScenova - Larp, ou abra uma issue no GitHub dele."] = "2.  Send the zip to whoever gave you LMScenova - Larp, or open an issue on its GitHub.",
+            ["2.  Mande o zip para quem te passou o Vagenis580, ou abra uma issue no GitHub."] = "2.  Send the zip to whoever gave you Vagenis580, or open an issue on GitHub.",
             ["3.  Diga a sua placa de vídeo, a versão do driver, o processador, e o que aconteceu (e depois de quanto tempo)."] = "3.  Tell them your graphics card, driver version, processor, and what happened (and after how long).",
             ["Licenças e código"] = "Licenses and code",
             ["Software livre. Os textos das licenças estão na pasta licencas e as mudanças feitas para a RX 580 estão na pasta codigo."] = "Free software. The license texts are in the licencas folder and the changes made for the RX 580 are in the codigo folder.",
@@ -1526,11 +1683,11 @@ timecycle_quality = low
             ["O que mudou:"] = "What changed:",
 
             // ---- messages (Launcher.cs)
-            ["O LMScenova - Larp já está aberto (ou o jogo está rodando). Feche-o antes de abrir de novo."] = "LMScenova - Larp is already open (or the game is running). Close it before opening it again.",
+            ["O Vagenis580 já está aberto (ou o jogo está rodando). Feche-o antes de abrir de novo."] = "Vagenis580 is already open (or the game is running). Close it before opening it again.",
             ["O lançador teve um erro inesperado e vai fechar:\n\n{0}\n\nOs detalhes estão em logs\\launcher-error.txt. Mande esse arquivo com o relato."] = "The launcher hit an unexpected error and will close:\n\n{0}\n\nThe details are in logs\\launcher-error.txt. Send that file with your report.",
             ["teste sem jogo (--dry-run)"] = "test without the game (--dry-run)",
             ["Falta o bin\\{0}"] = "bin\\{0} is missing",
-            ["Não achei bin\\{0} ao lado do lançador, em {1}. Extraia o zip INTEIRO para uma pasta e abra o LMScenova-Larp.exe de dentro dela (não direto de dentro do zip)."] = "bin\\{0} is not next to the launcher, in {1}. Extract the WHOLE zip to a folder and open LMScenova-Larp.exe from inside it (not straight from inside the zip).",
+            ["Não achei bin\\{0} ao lado do lançador, em {1}. Extraia o zip INTEIRO para uma pasta e abra o Vagenis580.exe de dentro dela (não direto de dentro do zip)."] = "bin\\{0} is not next to the launcher, in {1}. Extract the WHOLE zip to a folder and open Vagenis580.exe from inside it (not straight from inside the zip).",
             ["O options.ini tinha um erro"] = "options.ini had an error",
             ["{0} Usei o padrão no lugar; a próxima mudança em Opções grava o arquivo de novo."] = "{0} The defaults were used instead; the next change in Options writes the file again.",
             ["O jogo não está mais na pasta escolhida"] = "The game is no longer in the chosen folder",
@@ -1545,7 +1702,7 @@ timecycle_quality = low
             ["Escolha a pasta do jogo (a que tem {0})"] = "Choose the game folder (the one with {0})",
             ["Usar esta pasta"] = "Use this folder",
             ["Escolha a pasta do jogo para jogar"] = "Choose the game folder to play",
-            ["O LMScenova - Larp não traz nenhum arquivo do jogo: ele usa a sua própria cópia (build 1.0.2.1). Clique em Escolher a pasta do jogo e mostre a pasta onde está {0}."] = "LMScenova - Larp includes no game files: it uses your own copy (build 1.0.2.1). Click Choose the game folder and show the folder where {0} is.",
+            ["O Vagenis580 não traz nenhum arquivo do jogo: ele usa a sua própria cópia (build 1.0.2.1). Clique em Escolher a pasta do jogo e mostre a pasta onde está {0}."] = "Vagenis580 includes no game files: it uses your own copy (build 1.0.2.1). Click Choose the game folder and show the folder where {0} is.",
             ["Esta pasta não tem o jogo"] = "This folder doesn't have the game",
             ["Não achei {0} em {1} nem nas pastas logo abaixo dela. Escolha a pasta que tem esse arquivo."] = "{0} is not in {1} or in the folders right below it. Choose the folder that has that file.",
             ["Não consegui guardar a pasta do jogo"] = "Couldn't save the game folder",
@@ -1594,7 +1751,7 @@ timecycle_quality = low
             ["Instalando a {0}…"] = "Installing {0}…",
             ["O download parou no meio. Tente de novo."] = "The download stopped halfway. Try again.",
             ["O zip tem um caminho estranho: {0}"] = "The zip has a strange path: {0}",
-            ["O zip baixado não parece ser do LMScenova - Larp."] = "The downloaded zip doesn't look like LMScenova - Larp.",
+            ["O zip baixado não parece ser do Vagenis580."] = "The downloaded zip doesn't look like Vagenis580.",
             ["A atualização não terminou. A versão atual continua como estava."] = "The update didn't finish. The current version stays as it was.",
             ["Não consegui atualizar para a {0}"] = "Couldn't update to {0}",
             ["{0} A versão atual continua como estava."] = "{0} The current version stays as it was.",

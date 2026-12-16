@@ -51,7 +51,7 @@ originais. Com eles dá para compilar de novo cada parte do pacote.
    https://github.com/doitsujin/dxvk/releases/tag/v2.6.2
 
 
-4. O lançador  ->  LMScenova-Larp.exe
+4. O lançador  ->  Vagenis580.exe
    Código: lancador\ (C# e WPF, .NET Framework 4.8).
 
      powershell -ExecutionPolicy Bypass -File lancador\build.ps1
@@ -61,16 +61,16 @@ originais. Com eles dá para compilar de novo cada parte do pacote.
 
 
 5. Versões e atualizações
-   version.txt (na raiz do pacote) diz a versão, como 1.0.0. O lançador
+   version.txt (na raiz do pacote) diz a versão, como 1.1.0. O lançador
    compara esse número com a release mais recente de
-   https://github.com/mateuspserra/LMScenova-Larp e oferece a atualização
+   https://github.com/JhonyGoncalves/Vagenis580 e oferece a atualização
    quando a de lá tem número maior. Para uma versão nova ser achada:
    - a tag da release é a versão, com ou sem um v na frente (v1.0.1, 1.1.0...);
      as betas antigas (beta1, beta1.2...) contam como anteriores à 1.0.0;
    - a release é normal: rascunhos e pré-releases não contam como a mais
      recente para o GitHub;
-   - o zip vai anexado com um nome que começa com LMScenova-Larp e termina
-     em .zip, com a pasta LMScenova-Larp dentro e o version.txt novo.
+   - o zip vai anexado com um nome que começa com Vagenis580 e termina
+     em .zip, com a pasta Vagenis580 dentro e o version.txt novo.
    O lançador confere o SHA-256 que o GitHub mostra para o arquivo.
 
 

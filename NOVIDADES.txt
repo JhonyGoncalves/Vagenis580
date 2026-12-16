@@ -1,7 +1,23 @@
-﻿NOVIDADES DO LMSCENOVA - LARP
-=============================
+﻿NOVIDADES DO VAGENIS580
+=======================
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
+
+== 1.1.0 (Vagenis580 — Coalescência Heapfeed, Mesh Stores 128-bit, Fat LTO e Visual 100% Limpo) ==
+- Coalescência diferida da fila de cópias (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):
+  - Anúncios `written()` apenas registram intervalos `[from, to)` sem travar `Staging::cut` ou copiar sob lock; no envio (`drain_for_send`), intervalos contíguos ou com gap <= 4096 B (sem jamais cruzar `cards_own`) são fundidos em blocos sequenciais de até 4 MB.
+  - Reduziu de **7.110–8.836 `CopyBufferRegion`s/frame para 100–106 blocos/frame** (-98,8% comandos SDMA), cortando o tempo de CPU (`preparing`) de 8,4–13,6 ms para **6,5–7,0 ms** e reduzindo o jitter entre frames pela metade (**0,8–1,4 ms**).
+- Mesh Shaders Emulados 128-bit Vectorizados (`lower.rs` + `mesh_pull.rs`):
+  - `mac_group_base` calcula `groupId.x * group_bytes` uma única vez em SGPR no bloco de entrada; `emit_export` agrupa canais contíguos e emite 1× `rawBufferStore.i32` 128-bit (`align=16`) em vez de 4 stores escalares (-75% instruções de escrita VMEM).
+  - `mesh_pull.rs` elevado para `align=16` nas leituras de atributos.
+- Coalescência de Barreiras, `LARP_RT_SKIP_DEAD=1` Seguro e `fat LTO`:
+  - `barriers.rs::Read::coalesce()` elimina barreiras globais redundantes/absorvidas no mesmo `Barrier()`.
+  - `LARP_RT_SKIP_DEAD=1` separado para pular apenas `CSGenerateHairVB` na Polaris (zero risco de tela branca).
+  - `Cargo.toml` com `lto = "fat"` e `codegen-units = 1` + zero-alloc em `mesh_queue` e `MeshBatch::last_args` em `draw.rs`.
+- Otimizações `ambient.rs` e Preset Calibrado RX 580:
+  - `gather_fast` em grade `32×18` (4× menos iterações/barreiras), `raise` com 6 taps áureos pré-calculados e `GetDimensions` 1× por thread, `clamp_spec` fast-path outdoor.
+  - Visual 100% limpo: folhas sem pontos piscando/bloom, céu noturno liso, luzes de postes sem quadrado seguindo o personagem (`rt_local_shadows = medium`), `1280x720` + `mesh_bank_mb = 128` (`6,78 / 7,40 GB` VRAM, 0 erros no `vkd3d.log`).
+- Lançador `Vagenis580.exe` diretamente na pasta principal, sem referências residuais ao nome antigo.
 
 == 1.0.0 (Vagenis580 — Edição Estável RX 580 8 GB: Mesh-as-VS Indexado, Polaris L1 Direto e Blindagem de Descritores) ==
 - Reescrita de Emulação de Mesh Shaders (Mesh-as-Vertex-Shader Indexado — `LARP_MESH_VS`):

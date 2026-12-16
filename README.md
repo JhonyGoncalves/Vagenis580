@@ -2,10 +2,30 @@
 
 **Português** · [English](README.en.md)
 
-**Continuação dedicada à AMD Radeon RX 580 8 GB (arquitetura Polaris), fork de [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) sobre o [larp](https://github.com/larpcity/larp).**
+**Continuação dedicada à AMD Radeon RX 580 8 GB (arquitetura Polaris), sobre o [larp](https://github.com/larpcity/larp).**
 
-> **Versão atual:** **`v1.0.0`** (release estável dedicada à AMD Radeon RX 580 8 GB, branch `Vagenis580`).
+> **Versão atual:** **`v1.1.0`** (release estável dedicada à AMD Radeon RX 580 8 GB, branch `Vagenis580`).
 > **Nenhum arquivo do jogo vem neste repositório ou nas releases.** Você precisa da sua própria cópia legítima da versão de Xbox Series (build `1.0.2.1`).
+
+---
+
+## Guia de Melhor Configuração Testada (RX 580 8 GB)
+
+Configuração validada ao vivo na **AMD Radeon RX 580 2048SP 8 GB** (12+ minutos contínuos, **0 erros no `vkd3d.log`**, **0 crashes**, **`6,78 / 7,40 GB` VRAM** com `~624 MB` de folga, jitter **`0,8–1,4 ms`** e **`14,3–17,0 FPS`** mesmo com profiler ativo — ~15–19+ FPS sem profiler):
+
+| Configuração | Valor Recomendado | Onde Ajustar | Por quê? |
+|---|---|---|---|
+| **Console / Perfil** | `series-s` | Lançador (`Opções`) | Menor pressão de VRAM nos 8 GB. |
+| **Resolução** | `1280x720` | Lançador / `settings.ini` | Melhor equilíbrio nitidez/FPS na Polaris. |
+| **Upscaler / Modo** | `fsr` · `performance` *(ou `ultra performance` no F10)* | `F10 → Imagem` | `ultra performance` reduz ~40% da carga de pixel shaders mantendo 720p na saída. |
+| **Frame Generation** | `off` *(ou `fsr` opcional no Lançador)* | Lançador (`Opções`) | Base estável de `0,8 ms` de jitter permite dobrar fluidez com FSR 3.1.6 FG. |
+| **Texturas / Teto** | `2 levels down` · `2048 px` | `F10` / Lançador | Evita estouro dos 8 GB para RAM compartilhada. |
+| **Stream Budget** | `2560` MB | Lançador (`Opções`) | Mantém folga segura na VRAM. |
+| **Mesh Bank** | `128` MB (`256 MB` totais) | Lançador (`Opções`) | Elimina travamentos WDDM de 1–2 s. |
+| **Sombras Locais RT** | `medium` | `F10` / `settings.ini` | **Obrigatório:** elimina o quadrado laranja de luz de poste seguindo o personagem (sem custo de RT em `no-rt`). |
+| **Compute Cap** | `50` ms | Lançador (`Opções`) | Evita congelamentos de 4–11 s compilando shaders. |
+| **LOD Veículos / Danos** | `vehicle_lod_bias = -1` · `damage_models_enabled = off` | `settings.ini` (padrão v1.1.0) | Reduz o draw call mais pesado (`MSR_VS_TransformSkinD`). |
+| **Sistema (16 GB RAM)** | Arquivo de paginação gerenciado pelo sistema + fechar `Vmmem`/WSA | Windows | Evita estouro de commit e TDR `0x887A0005`. |
 
 ---
 
@@ -17,7 +37,7 @@
 | **Núcleo (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — **Mesh-as-VS Indexado (`DrawIndexedInstanced` + PTVC)**, `WaveSize(64)` completo (`wave32_on_64.hlsli`), Polaris L1 direto (`LARP_COHERENT_VIEWS` off em Wave64-only), bloqueio de `RayQuery` sem DXR + `no-rt/`, `Ubfe`/`Ibfe` nativo, `LARP_MAX_TEX_DIM`, `DCC/HTILE` (`larp#5502`), sincronização cross-queue `sparse.rs`, blindagem `slotfree` (`#6652`) + `watch` (`#6653`), `cardmem` atômico, `HOLD_STUCK=180s`, `gather_fast` + `floor_gloss_fix`, cap de 50 ms (`LARP_COMPUTE_WAIT_MS`). |
 | **Camada D3D12 → Vulkan** | `vkd3d-proton` `v3.2` (`16ff748b`) | [codigo/vkd3d-proton-rx580.patch](codigo/vkd3d-proton-rx580.patch) — compatibilidade sem `VK_KHR_maintenance5/6`, alocação dinâmica acima de 64 pipelines em lote, proteção contra re-hook recursivo em `vkd3d_maintenance5_compat_install` e fallback CBV→SSBO. |
 | **Swapchain / Janela** | `DXVK 2.6.2` (`dxgi.dll`) | Sem alterações. |
-| **Lançador (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — UI redesenhada sob sistema Carvão & Cinábrio (plano, sem sombras/gradientes), simples no início e completa em **Opções**, updater apontado para `JhonyGoncalves/Vagenis580`. |
+| **Lançador (`Vagenis580.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — UI redesenhada sob sistema Carvão & Cinábrio (plano, sem sombras/gradientes), simples no início e completa em **Opções**, updater apontado para `JhonyGoncalves/Vagenis580`. |
 
 ### Avanços Implementados (Fases A → I / `v1.0.0`)
 1. **Fase A (`v1.0.0-pre.2`) — Base `v1.3.1` & Gestão de VRAM (< 10 GB):**
@@ -57,6 +77,12 @@
    - **Polaris GCN 4 L1 Direto (`LARP_COHERENT_VIEWS`):** desativa `globallycoherent` (`GLC=1`) por padrão em GPUs Wave64-only (`host_min_wave() >= 64`), evitando bypass desnecessário da cache L1 compartilhada por CU da Polaris.
    - **Blindagem de Descritores e VRAM (`larp#6652`, `#6653`, `larp-amd PR 727` & `4.7.3`):** mantém buffer-views liberados vivos até o retorno do `slotfree`, propaga escritas de `watch::write_told` ao `heapfeed`, torna atômica a reserva de orçamento de VRAM em `cardmem.rs`, adiciona watchdog `HOLD_STUCK = 180s` em `pipeline/make.rs` e reduz `LARP_MESH_BANK_MB` padrão para **`96 MB` por banco** (`192 MB` totais, **-192 MB vs. 1.2.0**).
 
+10. **Fase J (`v1.1.0`) — Coalescência `heapfeed`, Mesh Stores 128-bit, `fat LTO` & Visual 100% Limpo:**
+    - **Coalescência diferida da fila de cópias (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):** reduziu de `7.110–8.836` mini-cópias/frame para **`100–106` blocos sequenciais/frame** (`-98,8%` comandos SDMA, sem jamais cruzar `cards_own`), cortando `preparing` para `6,5–7,0 ms` e reduzindo o jitter pela metade (`0,8–1,4 ms`).
+    - **Mesh Shaders Emulados 128-bit Vectorizados (`lower.rs` + `mesh_pull.rs`):** `mac_group_base` em SGPR + `rawBufferStore.i32` 128-bit (`align=16`, `-75%` VMEM stores) e `align=16` nos loads de atributos.
+    - **Coalescência de Barreiras (`barriers.rs::Read::coalesce()`), `LARP_RT_SKIP_DEAD=1` seguro (pula `CSGenerateHairVB` sem tela branca), `fat LTO` (`Cargo.toml`) e `MeshBatch::last_args` (`draw.rs`).**
+    - **`ambient.rs` otimizado + preset RX 580 calibrado:** `gather_fast` `32×18` (4× menos barreiras), `raise` com 6 taps áureos + `GetDimensions` 1× por thread, `clamp_spec` fast-path outdoor, `rt_local_shadows = medium` (fim do quadrado de poste), folhas e céu noturno 100% limpos.
+
 ### Bateria Automatizada de Testes (`tests/`)
 ```powershell
 # Integridade estrutural, hunks de patches, bindings XAML<->C#, compilação do lançador e self-tests:
@@ -92,7 +118,7 @@ Se você só quer jogar na sua **RX 580 8 GB** e entender de forma simples o que
   - Como a RX 580 não possui *Mesh Shaders* em hardware, antes o emulador calculava todos os vértices em compute, gravava tudo na memória de vídeo (até 35 KB por grupo) e lia tudo de volta para desenhar. Na **`v1.0.0`**, o **Mesh-as-Vertex-Shader Indexado** grava apenas os índices (1,5 KB) e roda os vértices direto no hardware de *Vertex Shader* usando o cache interno de vértices da placa — reduzindo drasticamente o tráfego na GDDR5 e liberando mais **64 MB de VRAM** (`96 MB` por banco).
   - Também desligamos o bypass de cache L1 feito apenas para placas RDNA mais novas (acelerando shaders de compute na Polaris) e blindamos descritores liberados em voo (`larp#6652`) para evitar falhas visuais e travamentos.
 - **Lançador simples para começar, completo para ajustar:**
-  - Se você é novo: basta extrair o `.zip`, abrir o `LMScenova-Larp.exe`, mostrar a pasta onde está o `game_scarlett_master.exe` e clicar em **Jogar**. Tudo já vem calibrado para a RX 580 8 GB.
+  - Se você é novo: basta extrair o `.zip`, abrir o `Vagenis580.exe` (diretamente na pasta principal), mostrar a pasta onde está o `game_scarlett_master.exe` e clicar em **Jogar**. Tudo já vem calibrado para a RX 580 8 GB.
   - Se você gosta de mexer nas configurações: na aba **Opções** você controla o limite de VRAM (`stream_budget`), o tamanho do buffer de mesh (`96` / `128` / `192 MB`), a barreira de sincronização, o limite de 50 ms dos compute shaders e o modo de diagnóstico de falhas da GPU.
 
 ---
@@ -100,7 +126,7 @@ Se você só quer jogar na sua **RX 580 8 GB** e entender de forma simples o que
 ## Como Instalar
 1. Baixe o `.zip` mais recente na aba [**Releases**](https://github.com/JhonyGoncalves/Vagenis580/releases).
 2. Extraia para uma pasta fora de `Arquivos de Programas` (ex.: `D:\Jogos\Vagenis580`).
-3. Execute `LMScenova-Larp.exe`, selecione a pasta da sua cópia do jogo (`game_scarlett_master.exe`) e clique em **Jogar**.
+3. Execute `Vagenis580.exe` (na pasta principal), selecione a pasta da sua cópia do jogo (`game_scarlett_master.exe`) e clique em **Jogar**.
 
 ## Licenças e Créditos
 Baseado em [larpcity/larp](https://github.com/larpcity/larp) (`GPL-3.0-or-later`), [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) (`GPL-3.0-or-later`), [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) (`LGPL-2.1-or-later`) e [DXVK](https://github.com/doitsujin/dxvk) (`zlib`). Instruções completas de compilação em [codigo/FONTE.txt](codigo/FONTE.txt).

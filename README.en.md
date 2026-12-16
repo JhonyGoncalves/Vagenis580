@@ -2,10 +2,35 @@
 
 [Português](README.md) · **English**
 
-**Dedicated AMD Radeon RX 580 8 GB (Polaris) continuation, forked from [mateuspserra/LMScenova-Larp](https://github.com/mateuspserra/LMScenova-Larp) and built on [larpcity/larp](https://github.com/larpcity/larp).**
+**Dedicated AMD Radeon RX 580 8 GB (Polaris) continuation built on [larpcity/larp](https://github.com/larpcity/larp).**
 
-> **Current version:** **`v1.0.0`** (stable release tailored for AMD Radeon RX 580 8 GB, `Vagenis580` branch).
+> **Current version:** **`v1.1.0`** (stable release tailored for AMD Radeon RX 580 8 GB, `Vagenis580` branch).
 > **No game files are included.** You must supply your own legitimate Xbox Series copy (build `1.0.2.1`).
+
+---
+
+## Best Tested Configuration Guide (RX 580 8 GB)
+
+Validated live on **AMD Radeon RX 580 2048SP 8 GB** (12+ continuous minutes, **0 `vkd3d.log` errors**, **0 crashes**, **`6.78 / 7.40 GB` VRAM** with `~624 MB` headroom, **`0.8–1.4 ms`** jitter, and **`14.3–17.0 FPS`** even with profiler overhead — ~15–19+ FPS without profiler):
+
+| Setting | Recommended Value | Where | Why |
+|---|---|---|---|
+| **Console / Profile** | `series-s` | Launcher (`Options`) | Lower VRAM pressure on 8 GB cards. |
+| **Resolution** | `1280x720` | Launcher / `settings.ini` | Best sharpness/FPS balance on Polaris. |
+| **Upscaler / Mode** | `fsr` · `performance` *(or `ultra performance` in F10)* | `F10 → Picture` | `ultra performance` cuts ~40% pixel shader load while keeping 720p output. |
+| **Frame Generation** | `off` *(or optional `fsr` in Launcher)* | Launcher (`Options`) | Stable `0.8 ms` jitter base pairs cleanly with FSR 3.1.6 FG. |
+| **Textures / Cap** | `2 levels down` · `2048 px` | `F10` / Launcher | Prevents 8 GB VRAM overflow into shared system RAM. |
+| **Stream Budget** | `2560` MB | Launcher (`Options`) | Keeps safe VRAM headroom. |
+| **Mesh Bank** | `128` MB (`256 MB` total) | Launcher (`Options`) | Eliminates 1–2 s WDDM eviction stutters. |
+| **RT Local Shadows** | `medium` | `F10` / `settings.ini` | **Required:** eliminates the moving orange streetlight square around the character (zero RT cost in `no-rt`). |
+| **Compute Cap** | `50` ms | Launcher (`Options`) | Prevents 4–11 s shader compilation freezes. |
+| **Vehicle LOD / Damage** | `vehicle_lod_bias = -1` · `damage_models_enabled = off` | `settings.ini` (v1.1.0 default) | Cuts the heaviest draw call (`MSR_VS_TransformSkinD`). |
+
+10. **Phase J (`v1.1.0`) — Deferred `heapfeed` Coalescing, 128-bit Mesh Stores, `fat LTO` & Clean Visuals:**
+    - **Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):** cut per-frame `CopyBufferRegion`s from `7,110–8,836` down to **`100–106` sequential blocks/frame** (`-98.8%` SDMA commands, never crossing `cards_own`), reducing CPU `preparing` to `6.5–7.0 ms` and halving jitter (`0.8–1.4 ms`).
+    - **Vectorized 128-bit Emulated Mesh Stores (`lower.rs` + `mesh_pull.rs`):** hoisted `mac_group_base` in SGPR + 128-bit `rawBufferStore.i32` (`align=16`, `-75%` VMEM stores) and `align=16` attribute loads.
+    - **Global barrier coalescing (`barriers.rs::Read::coalesce()`), Polaris-safe `LARP_RT_SKIP_DEAD=1` (`CSGenerateHairVB` skipped with no white screen), `fat LTO` (`Cargo.toml`), and `MeshBatch::last_args` (`draw.rs`).**
+    - **Optimized `ambient.rs` + calibrated RX 580 preset:** `32×18` `gather_fast` (4x fewer barriers), `raise` with 6 precomputed golden-angle taps + hoisted `GetDimensions`, `clamp_spec` outdoor fast-path, `rt_local_shadows = medium`, clean foliage and smooth night sky.
 
 ---
 
@@ -13,11 +38,29 @@
 
 ### Stack & Upstream Base
 | Component | Base | `Vagenis580` Changes |
-|---|---|---|
+|10. **Phase J (`v1.1.0`) — Deferred `heapfeed` Coalescing, 128-bit Mesh Stores, `fat LTO` & Clean Visuals:**
+    - **Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):** cut per-frame `CopyBufferRegion`s from `7,110–8,836` down to **`100–106` sequential blocks/frame** (`-98.8%` SDMA commands, never crossing `cards_own`), reducing CPU `preparing` to `6.5–7.0 ms` and halving jitter (`0.8–1.4 ms`).
+    - **Vectorized 128-bit Emulated Mesh Stores (`lower.rs` + `mesh_pull.rs`):** hoisted `mac_group_base` in SGPR + 128-bit `rawBufferStore.i32` (`align=16`, `-75%` VMEM stores) and `align=16` attribute loads.
+    - **Global barrier coalescing (`barriers.rs::Read::coalesce()`), Polaris-safe `LARP_RT_SKIP_DEAD=1` (`CSGenerateHairVB` skipped with no white screen), `fat LTO` (`Cargo.toml`), and `MeshBatch::last_args` (`draw.rs`).**
+    - **Optimized `ambient.rs` + calibrated RX 580 preset:** `32×18` `gather_fast` (4x fewer barriers), `raise` with 6 precomputed golden-angle taps + hoisted `GetDimensions`, `clamp_spec` outdoor fast-path, `rt_local_shadows = medium`, clean foliage and smooth night sky.
+
+---|10. **Phase J (`v1.1.0`) — Deferred `heapfeed` Coalescing, 128-bit Mesh Stores, `fat LTO` & Clean Visuals:**
+    - **Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):** cut per-frame `CopyBufferRegion`s from `7,110–8,836` down to **`100–106` sequential blocks/frame** (`-98.8%` SDMA commands, never crossing `cards_own`), reducing CPU `preparing` to `6.5–7.0 ms` and halving jitter (`0.8–1.4 ms`).
+    - **Vectorized 128-bit Emulated Mesh Stores (`lower.rs` + `mesh_pull.rs`):** hoisted `mac_group_base` in SGPR + 128-bit `rawBufferStore.i32` (`align=16`, `-75%` VMEM stores) and `align=16` attribute loads.
+    - **Global barrier coalescing (`barriers.rs::Read::coalesce()`), Polaris-safe `LARP_RT_SKIP_DEAD=1` (`CSGenerateHairVB` skipped with no white screen), `fat LTO` (`Cargo.toml`), and `MeshBatch::last_args` (`draw.rs`).**
+    - **Optimized `ambient.rs` + calibrated RX 580 preset:** `32×18` `gather_fast` (4x fewer barriers), `raise` with 6 precomputed golden-angle taps + hoisted `GetDimensions`, `clamp_spec` outdoor fast-path, `rt_local_shadows = medium`, clean foliage and smooth night sky.
+
+---|10. **Phase J (`v1.1.0`) — Deferred `heapfeed` Coalescing, 128-bit Mesh Stores, `fat LTO` & Clean Visuals:**
+    - **Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):** cut per-frame `CopyBufferRegion`s from `7,110–8,836` down to **`100–106` sequential blocks/frame** (`-98.8%` SDMA commands, never crossing `cards_own`), reducing CPU `preparing` to `6.5–7.0 ms` and halving jitter (`0.8–1.4 ms`).
+    - **Vectorized 128-bit Emulated Mesh Stores (`lower.rs` + `mesh_pull.rs`):** hoisted `mac_group_base` in SGPR + 128-bit `rawBufferStore.i32` (`align=16`, `-75%` VMEM stores) and `align=16` attribute loads.
+    - **Global barrier coalescing (`barriers.rs::Read::coalesce()`), Polaris-safe `LARP_RT_SKIP_DEAD=1` (`CSGenerateHairVB` skipped with no white screen), `fat LTO` (`Cargo.toml`), and `MeshBatch::last_args` (`draw.rs`).**
+    - **Optimized `ambient.rs` + calibrated RX 580 preset:** `32×18` `gather_fast` (4x fewer barriers), `raise` with 6 precomputed golden-angle taps + hoisted `GetDimensions`, `clamp_spec` outdoor fast-path, `rt_local_shadows = medium`, clean foliage and smooth night sky.
+
+---|
 | **Core (`Scenova-Larp.exe`)** | `larpcity/larp` · `release/amd-v1.3.1` (`87f901788e88`) | [codigo/larp-rx580.patch](codigo/larp-rx580.patch) — **Indexed Mesh-as-VS (`DrawIndexedInstanced` + PTVC)**, full Polaris `WaveSize(64)` (`wave32_on_64.hlsli`), Polaris direct L1 (`LARP_COHERENT_VIEWS` off on Wave64-only), non-RT `RayQuery` gating + `no-rt/`, native DXIL `Ubfe`/`Ibfe`, `LARP_MAX_TEX_DIM`, `DCC/HTILE` (`larp#5502`), cross-queue `sparse.rs` sync, `slotfree` (`#6652`) + `watch` (`#6653`), atomic `cardmem`, `HOLD_STUCK=180s`, `gather_fast` + `floor_gloss_fix`, 50 ms compute cap. |
 | **D3D12 → Vulkan** | `vkd3d-proton` `v3.2` (`16ff748b`) | [codigo/vkd3d-proton-rx580.patch](codigo/vkd3d-proton-rx580.patch) — `VK_KHR_maintenance5/6` compat layer with dynamic batch allocation (>64 pipelines), re-hook recursion guard in `vkd3d_maintenance5_compat_install`, CBV→SSBO retry. |
 | **Swapchain** | `DXVK 2.6.2` (`dxgi.dll`) | Unmodified. |
-| **Launcher (`LMScenova-Larp.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — redesigned Charcoal & Cinnabar flat UI (simple Home for newcomers, complete RX 580 controls in Options), updater pointed at `JhonyGoncalves/Vagenis580`. |
+| **Launcher (`Vagenis580.exe`)** | C# / WPF (.NET 4.8) | [codigo/lancador/](codigo/lancador/) — redesigned Charcoal & Cinnabar flat UI (simple Home for newcomers, complete RX 580 controls in Options), updater pointed at `JhonyGoncalves/Vagenis580`. |
 
 ### Key Milestones (Phases A → I / `v1.0.0`)
 1. **Phase A (`v1.0.0-pre.2`) — `v1.3.1` Rebase & <10 GB VRAM Stability:**
@@ -52,6 +95,12 @@
    - **Indexed Mesh-as-Vertex-Shader (`LARP_MESH_VS`, default ON):** full mesh emulation rewrite onto `DrawIndexedInstanced` + indexed `ExecuteIndirect` (`MESH_DRAW_BYTES = 20`) with `R32_UINT` indices (`(group << 10) | vertex_idx`, culled `(0,0,0)`): shrinks per-group scratch blocks from `14–35 KB` to `1.5 KB` (10x–23x less GDDR5 traffic), leverages the RX 580 hardware **Post-Transform Vertex Cache** (~6x fewer VS invocations per meshlet), syncs `SYNC_INDEX_INPUT | ACCESS_INDEX_BUFFER`, invalidates `self.input_index` after mesh batches, and falls back seamlessly to `mesh_pull_vs` on any refused PSO (`vkd3d.log = 0 errors`).
    - **Polaris GCN 4 Direct L1 (`LARP_COHERENT_VIEWS`):** disables `globallycoherent` (`GLC=1`) by default on Wave64-only GPUs (`host_min_wave() >= 64`), avoiding unnecessary L1 vector cache bypasses only required on RDNA dual-CU WGPs.
    - **Descriptor & VRAM Hardening (`larp#6652`, `#6653`, `larp-amd PR 727` & `4.7.3`):** holds freed buffer-view descriptors/strides alive until `slotfree` return, forwards `watch::write_told` ranges to `heapfeed`, makes `cardmem.rs` VRAM placement reservation atomic, adds `HOLD_STUCK = 180s` watchdog in `pipeline/make.rs`, and lowers default `LARP_MESH_BANK_MB` to **`96 MB` per bank** (`192 MB` total, **-192 MB vs. 1.2.0**).
+
+10. **Phase J (`v1.1.0`) — Deferred `heapfeed` Coalescing, 128-bit Mesh Stores, `fat LTO` & Clean Visuals:**
+    - **Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):** cut per-frame `CopyBufferRegion`s from `7,110–8,836` down to **`100–106` sequential blocks/frame** (`-98.8%` SDMA commands, never crossing `cards_own`), reducing CPU `preparing` to `6.5–7.0 ms` and halving jitter (`0.8–1.4 ms`).
+    - **Vectorized 128-bit Emulated Mesh Stores (`lower.rs` + `mesh_pull.rs`):** hoisted `mac_group_base` in SGPR + 128-bit `rawBufferStore.i32` (`align=16`, `-75%` VMEM stores) and `align=16` attribute loads.
+    - **Global barrier coalescing (`barriers.rs::Read::coalesce()`), Polaris-safe `LARP_RT_SKIP_DEAD=1` (`CSGenerateHairVB` skipped with no white screen), `fat LTO` (`Cargo.toml`), and `MeshBatch::last_args` (`draw.rs`).**
+    - **Optimized `ambient.rs` + calibrated RX 580 preset:** `32×18` `gather_fast` (4x fewer barriers), `raise` with 6 precomputed golden-angle taps + hoisted `GetDimensions`, `clamp_spec` outdoor fast-path, `rt_local_shadows = medium`, clean foliage and smooth night sky.
 
 ---
 

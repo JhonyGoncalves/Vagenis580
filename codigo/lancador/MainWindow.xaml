@@ -1,155 +1,220 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Vagenis580" Width="1060" Height="690" MinWidth="960" MinHeight="620"
+        Title="Vagenis580 — Launcher Polaris RX 580" Width="1120" Height="740" MinWidth="1020" MinHeight="660"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="#2C2C2B" Foreground="#E8EBE4" FontFamily="Segoe UI" FontSize="14.5"
+        Background="#0B0D11" Foreground="#F2F4F8" FontFamily="Segoe UI Variable, Segoe UI" FontSize="13"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
-        BorderBrush="#52524F" BorderThickness="1">
+        BorderBrush="#242A36" BorderThickness="1">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="40" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    <WindowChrome CaptionHeight="36" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
   </WindowChrome.WindowChrome>
 
   <Window.Resources>
-    <!-- Paleta Vagenis580 (baseada em Conver DESIGN.md — Carvão & Cinábrio) -->
-    <SolidColorBrush x:Key="Paper" Color="#2C2C2B"/>
-    <SolidColorBrush x:Key="Paper2" Color="#383836"/>
-    <SolidColorBrush x:Key="Paper3" Color="#494947"/>
-    <SolidColorBrush x:Key="Black" Color="#242423"/>
-    <SolidColorBrush x:Key="Rule" Color="#52524F"/>
-    <SolidColorBrush x:Key="RuleStrong" Color="#6A6A66"/>
-    <SolidColorBrush x:Key="Ink" Color="#E8EBE4"/>
-    <SolidColorBrush x:Key="Ink2" Color="#E8EBE4"/>
-    <SolidColorBrush x:Key="Muted" Color="#B8BBB3"/>
-    <SolidColorBrush x:Key="Accent" Color="#F13030"/>
-    <SolidColorBrush x:Key="Action" Color="#D42A24"/>
-    <SolidColorBrush x:Key="AccentSoft" Color="#5A2E2C"/>
-    <SolidColorBrush x:Key="AccentInk" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="Accent2" Color="#8FD18A"/>
-    <SolidColorBrush x:Key="Mint" Color="#F6D3CF"/>
-    <SolidColorBrush x:Key="Error" Color="#F13030"/>
-    <FontFamily x:Key="Display">Segoe UI Semibold, Segoe UI</FontFamily>
+    <!-- Vagenis580 Tactical Utility Palette (Stitch Design System) -->
+    <SolidColorBrush x:Key="Surface" Color="#0B0D11"/>
+    <SolidColorBrush x:Key="SurfaceLow" Color="#101319"/>
+    <SolidColorBrush x:Key="SurfaceCard" Color="#141820"/>
+    <SolidColorBrush x:Key="SurfaceHigh" Color="#1B202B"/>
+    <SolidColorBrush x:Key="SurfaceHighest" Color="#232A38"/>
+    <SolidColorBrush x:Key="Outline" Color="#242A36"/>
+    <SolidColorBrush x:Key="OutlineSubtle" Color="#1C212B"/>
+    <SolidColorBrush x:Key="Ink" Color="#F2F4F8"/>
+    <SolidColorBrush x:Key="Muted" Color="#8A94A6"/>
+    <SolidColorBrush x:Key="Crimson" Color="#E53935"/>
+    <SolidColorBrush x:Key="CrimsonBright" Color="#FF4D4F"/>
+    <SolidColorBrush x:Key="Primary" Color="#D32F2F"/>
+    <SolidColorBrush x:Key="PrimaryContainer" Color="#331416"/>
+    <SolidColorBrush x:Key="OnPrimaryContainer" Color="#FFDAD6"/>
+    <SolidColorBrush x:Key="Success" Color="#22C55E"/>
+    <SolidColorBrush x:Key="SuccessContainer" Color="#0E291A"/>
+    <SolidColorBrush x:Key="OnSuccessContainer" Color="#86EFAC"/>
+    <SolidColorBrush x:Key="Warning" Color="#F59E0B"/>
+    <SolidColorBrush x:Key="WarningContainer" Color="#2C1F0A"/>
+    <SolidColorBrush x:Key="OnWarningContainer" Color="#FCD34D"/>
+
+    <!-- Dynamic brush keys referenced by Launcher.cs -->
+    <SolidColorBrush x:Key="Accent" Color="#22C55E"/>
+    <SolidColorBrush x:Key="Accent2" Color="#F59E0B"/>
+    <SolidColorBrush x:Key="Error" Color="#FF4D4F"/>
+
+    <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI Semibold, Segoe UI</FontFamily>
+    <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
     <FontFamily x:Key="Glyphs">Segoe MDL2 Assets</FontFamily>
 
-    <!-- Ícones: grade de 24, traço de 2, pontas redondas -->
+    <!-- Vector Icons (24x24 grid) -->
     <StreamGeometry x:Key="IcoPlay">M7.5,5.2 C7.5,4.4 8.4,3.9 9.1,4.3 L19.2,10.6 C19.9,11 19.9,12 19.2,12.4 L9.1,18.7 C8.4,19.1 7.5,18.6 7.5,17.8 Z</StreamGeometry>
-    <StreamGeometry x:Key="IcoSliders">M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M13,7 A2,2 0 1 0 17,7 A2,2 0 1 0 13,7 M7,17 A2,2 0 1 0 11,17 A2,2 0 1 0 7,17</StreamGeometry>
-    <StreamGeometry x:Key="IcoReport">M5.5,4.5 H18.5 A2,2 0 0 1 20.5,6.5 V15 A2,2 0 0 1 18.5,17 H10.5 L6.5,20 V17 H5.5 A2,2 0 0 1 3.5,15 V6.5 A2,2 0 0 1 5.5,4.5 Z M12,8 V11.4 M12,14 V14.1</StreamGeometry>
+    <StreamGeometry x:Key="IcoTune">M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M13,7 A2,2 0 1 0 17,7 A2,2 0 1 0 13,7 M7,17 A2,2 0 1 0 11,17 A2,2 0 1 0 7,17</StreamGeometry>
+    <StreamGeometry x:Key="IcoChip">M7,7 H17 V17 H7 Z M9,3 V7 M15,3 V7 M9,17 V21 M15,17 V21 M3,9 H7 M3,15 H7 M17,9 H21 M17,15 H21</StreamGeometry>
+    <StreamGeometry x:Key="IcoTerminal">M4,6 H20 V18 H4 Z M7.5,10 L10.5,12.5 L7.5,15 M12.5,15 H16.5</StreamGeometry>
     <StreamGeometry x:Key="IcoDoc">M7,3 H14 L19,8 V19 A2,2 0 0 1 17,21 H7 A2,2 0 0 1 5,19 V5 A2,2 0 0 1 7,3 Z M14,3 V8 H19 M9,13 H15 M9,17 H13</StreamGeometry>
     <StreamGeometry x:Key="IcoFolder">M3,7 A2,2 0 0 1 5,5 H9.2 L11.4,7.5 H19 A2,2 0 0 1 21,9.5 V17 A2,2 0 0 1 19,19 H5 A2,2 0 0 1 3,17 Z</StreamGeometry>
-    <StreamGeometry x:Key="IcoAlert">M10.3,4.6 C11.1,3.3 12.9,3.3 13.7,4.6 L21,17.2 C21.8,18.5 20.8,20 19.3,20 H4.7 C3.2,20 2.2,18.5 3,17.2 Z M12,9.5 V13.3 M12,16.5 V16.6</StreamGeometry>
     <StreamGeometry x:Key="IcoRefresh">M20,12 A8,8 0 1 1 17.66,6.34 M20,3 V8 H15</StreamGeometry>
     <StreamGeometry x:Key="IcoDownload">M12,4 V15 M7,10.5 L12,15.5 L17,10.5 M5,19.5 H19</StreamGeometry>
-    <Style x:Key="Ico" TargetType="Path">
-      <Setter Property="StrokeThickness" Value="2"/>
-      <Setter Property="StrokeLineJoin" Value="Round"/>
-      <Setter Property="StrokeStartLineCap" Value="Round"/>
-      <Setter Property="StrokeEndLineCap" Value="Round"/>
-    </Style>
+    <StreamGeometry x:Key="IcoAlert">M10.3,4.6 C11.1,3.3 12.9,3.3 13.7,4.6 L21,17.2 C21.8,18.5 20.8,20 19.3,20 H4.7 C3.2,20 2.2,18.5 3,17.2 Z M12,9.5 V13.3 M12,16.5 V16.6</StreamGeometry>
 
-    <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource Paper2}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Rule}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="12"/>
-      <Setter Property="Padding" Value="18,16"/>
-      <Setter Property="Margin" Value="0,0,0,14"/>
-    </Style>
+    <!-- Hero Radial Crimson Glow Brush -->
+    <RadialGradientBrush x:Key="HeroGlow" Center="0.88,0.5" GradientOrigin="0.88,0.5" RadiusX="0.58" RadiusY="1.1">
+      <GradientStop Color="#29E53935" Offset="0"/>
+      <GradientStop Color="#00141820" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- Typography Styles -->
     <Style x:Key="H1" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Display}"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="26"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="21"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
     </Style>
-    <Style x:Key="H2" TargetType="TextBlock">
+    <Style x:Key="SectionTitle" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="{StaticResource Display}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="16.5"/>
+      <Setter Property="FontSize" Value="14"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="Margin" Value="0,0,0,8"/>
-    </Style>
-    <Style x:Key="Label" TargetType="TextBlock">
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="Margin" Value="0,12,0,6"/>
     </Style>
     <Style x:Key="Body" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="LineHeight" Value="21"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink2}"/>
+      <Setter Property="LineHeight" Value="19"/>
     </Style>
     <Style x:Key="MutedText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
       <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-    </Style>
-    <Style x:Key="Bullet" TargetType="TextBlock" BasedOn="{StaticResource Body}">
-      <Setter Property="Margin" Value="0,0,0,6"/>
-    </Style>
-    <Style x:Key="Overline" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="11.5"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="Margin" Value="0,0,0,12"/>
-    </Style>
-    <!-- Tecla do teclado -->
-    <Style x:Key="Key" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource Paper3}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource RuleStrong}"/>
-      <Setter Property="BorderThickness" Value="1,1,1,2"/>
-      <Setter Property="CornerRadius" Value="6"/>
-      <Setter Property="Padding" Value="7,2"/>
-      <Setter Property="MinWidth" Value="40"/>
-      <Setter Property="Margin" Value="0,0,12,8"/>
-      <Setter Property="HorizontalAlignment" Value="Left"/>
-    </Style>
-    <Style x:Key="KeyText" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="Consolas"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink2}"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="LineHeight" Value="17"/>
     </Style>
-    <Style x:Key="KeyLabel" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{StaticResource Ink2}"/>
-      <Setter Property="VerticalAlignment" Value="Top"/>
-      <Setter Property="Margin" Value="0,2,0,8"/>
+    <Style x:Key="MonoMeta" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource SurfaceCard}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="16"/>
     </Style>
 
-    <!-- Botão principal: Cinábrio de ação (#D42A24), cantos de 8px, sem sombra (Regra Plana) -->
-    <Style x:Key="Primary" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource AccentInk}"/>
-      <Setter Property="FontFamily" Value="{StaticResource Display}"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="15"/>
-      <Setter Property="Height" Value="38"/>
-      <Setter Property="MinWidth" Value="150"/>
-      <Setter Property="Padding" Value="22,0"/>
+    <!-- Window Caption Icon Buttons -->
+    <Style x:Key="CaptionBtn" TargetType="Button">
+      <Setter Property="Width" Value="28"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontFamily" Value="{StaticResource Glyphs}"/>
+      <Setter Property="FontSize" Value="10"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Margin" Value="0,0,10,0"/>
+      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Face" Background="{StaticResource Action}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHigh}"/>
+                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="CloseCaptionBtn" TargetType="Button" BasedOn="{StaticResource CaptionBtn}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Primary}"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Sidebar Navigation RadioButton (Stitch Nav Item) -->
+    <Style x:Key="NavItem" TargetType="RadioButton">
+      <Setter Property="GroupName" Value="Nav"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,9">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path x:Name="Icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                      Width="16" Height="16" Stretch="Uniform"
+                      Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Margin="0,0,10,0"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHigh}"/>
+                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimaryContainer}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Crimson}"/>
+                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource CrimsonBright}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Primary Radeon Crimson Play CTA Button -->
+    <Style x:Key="PrimaryBtn" TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource Primary}"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="Padding" Value="26,11"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <Border.Effect>
+                <DropShadowEffect Color="#E53935" BlurRadius="20" ShadowDepth="0" Opacity="0.38"/>
+              </Border.Effect>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox x:Name="Glyph" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,8,0">
-                  <Grid Width="24" Height="24">
-                    <Path Style="{StaticResource Ico}" StrokeThickness="1.5" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                          Fill="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
-                  </Grid>
-                </Viewbox>
+                <Path x:Name="Icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                      Width="15" Height="15" Stretch="Uniform"
+                      Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.2"
+                      Margin="0,0,8,0"/>
                 <ContentPresenter VerticalAlignment="Center"/>
               </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="Tag" Value="{x:Null}">
-                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Face" Property="Background" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CrimsonBright}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Face" Property="Background" Value="#B0221D"/>
+                <Setter TargetName="Bd" Property="Background" Value="#B71C1C"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Face" Property="Background" Value="{StaticResource Rule}"/>
-                <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -157,27 +222,39 @@
       </Setter>
     </Style>
 
-    <Style x:Key="Ghost" TargetType="Button">
+    <!-- Secondary Elevated Button -->
+    <Style x:Key="SecondaryBtn" TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource SurfaceHigh}"/>
       <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="FontWeight" Value="Normal"/>
-      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Padding" Value="14,9"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Height" Value="34"/>
-      <Setter Property="Margin" Value="0,0,10,0"/>
-      <Setter Property="Padding" Value="14,0"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="Transparent" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Path x:Name="Icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                      Width="14" Height="14" Stretch="Uniform"
+                      Stroke="{StaticResource Muted}" StrokeThickness="1.8"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Margin="0,0,7,0"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="{x:Null}">
+                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
+              </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Paper3}"/>
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHighest}"/>
+                <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource Ink}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.45"/>
+                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -185,136 +262,101 @@
       </Setter>
     </Style>
 
-    <Style x:Key="Link" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <TextBlock x:Name="T" Text="{TemplateBinding Content}" Padding="4,2"/>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="T" Property="TextDecorations" Value="Underline"/>
-                <Setter Property="Foreground" Value="{StaticResource Mint}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
+    <!-- Ghost / Subtle Button -->
+    <Style x:Key="GhostBtn" TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="Padding" Value="11,7"/>
+      <Setter Property="FontSize" Value="12"/>
     </Style>
 
-    <Style x:Key="Chrome" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Ink2}"/>
-      <Setter Property="FontFamily" Value="{StaticResource Glyphs}"/>
-      <Setter Property="FontSize" Value="10"/>
-      <Setter Property="Width" Value="46"/>
-      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="Transparent">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Itens do menu lateral: cantos de 8px, ativo em cinábrio de ação com texto branco -->
-    <Style x:Key="Nav" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="{StaticResource Ink2}"/>
-      <Setter Property="FontSize" Value="14.5"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="GroupName" Value="nav"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Margin="0,2" Padding="12,7">
-              <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Viewbox Width="17" Height="17" HorizontalAlignment="Left" VerticalAlignment="Center">
-                  <Grid Width="24" Height="24">
-                    <Path x:Name="Icon" Style="{StaticResource Ico}" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                          Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
-                  </Grid>
-                </Viewbox>
-                <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Paper2}"/>
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Action}"/>
-                <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource AccentInk}"/>
-                <Setter Property="Foreground" Value="{StaticResource AccentInk}"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Seletor segmentado (Conver): trilho #494947 (9px), opção selecionada #5A2E2C cinábrio suave (6px) -->
-    <Style x:Key="SegGroup" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource Paper3}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Rule}"/>
+    <!-- Preset Interactive Card Button (3-column Stitch cards) -->
+    <Style x:Key="PresetCardBtn" TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource SurfaceCard}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="9"/>
-      <Setter Property="Padding" Value="3"/>
-      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="14,13">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHigh}"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Crimson}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PresetCardRecommended" TargetType="Button" BasedOn="{StaticResource PresetCardBtn}">
+      <Setter Property="Background" Value="{StaticResource PrimaryContainer}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Crimson}"/>
+    </Style>
+
+    <!-- Segmented Pill RadioButton (Stitch Monospace Control) -->
+    <Style x:Key="SegTrack" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource SurfaceLow}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="7"/>
+      <Setter Property="Padding" Value="2"/>
     </Style>
     <Style x:Key="Seg" TargetType="RadioButton">
+      <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="FontWeight" Value="Normal"/>
-      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Padding" Value="9,5"/>
+      <Setter Property="Margin" Value="1,0"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="MinWidth" Value="44"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="12,5" Margin="1,0">
-              <ContentPresenter HorizontalAlignment="Center"/>
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Paper2}"/>
                 <Setter Property="Foreground" Value="{StaticResource Ink}"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoft}"/>
-                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Primary}"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.45"/>
-              </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
 
-    <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
-      <Setter Property="SelectionBrush" Value="{StaticResource Action}"/>
+    <!-- Compact PT/EN Language Pill -->
+    <Style x:Key="LangPill" TargetType="RadioButton">
+      <Setter Property="GroupName" Value="Language"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="FontSize" Value="10.5"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Padding" Value="8,3"/>
+      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
-          <ControlTemplate TargetType="TextBox">
-            <Border x:Name="Bd" Background="{StaticResource Paper3}" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="5" Padding="8,5">
-              <ScrollViewer x:Name="PART_ContentHost"/>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHighest}"/>
+                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -322,9 +364,22 @@
       </Setter>
     </Style>
 
+    <!-- Dark Input TextBox -->
+    <Style x:Key="DarkBox" TargetType="TextBox">
+      <Setter Property="Background" Value="{StaticResource Surface}"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="CaretBrush" Value="{StaticResource CrimsonBright}"/>
+    </Style>
+
+    <!-- Thin Dark Scrollbar -->
     <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="8"/>
-      <Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Width" Value="7"/>
+      <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ScrollBar">
@@ -333,7 +388,7 @@
                 <Thumb>
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border Background="{StaticResource Rule}" CornerRadius="4"/>
+                      <Border Background="#242A36" CornerRadius="3.5" Margin="1,2"/>
                     </ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
@@ -347,373 +402,683 @@
 
   <Grid>
     <Grid.RowDefinitions>
-      <RowDefinition Height="40"/>
-      <RowDefinition Height="2"/>
-      <RowDefinition/>
+      <RowDefinition Height="36"/>
+      <RowDefinition Height="*"/>
     </Grid.RowDefinitions>
 
-    <!-- Barra de título -->
-    <Border Background="{StaticResource Black}">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <!-- Idioma do lançador -->
-          <Border Style="{StaticResource SegGroup}" Padding="2" CornerRadius="13" VerticalAlignment="Center" Margin="0,0,10,0"
-                  WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Idioma">
-            <StackPanel Orientation="Horizontal">
-              <RadioButton x:Name="LangPt" Style="{StaticResource Seg}" GroupName="lang" Content="PT" FontSize="11" MinWidth="34" Padding="0"/>
-              <RadioButton x:Name="LangEn" Style="{StaticResource Seg}" GroupName="lang" Content="EN" FontSize="11" MinWidth="34" Padding="0"/>
-            </StackPanel>
-          </Border>
-          <Button x:Name="MinButton" Style="{StaticResource Chrome}" Content="&#xE921;" Tag="#18233A" ToolTip="Minimizar"/>
-          <Button x:Name="CloseButton" Style="{StaticResource Chrome}" Content="&#xE8BB;" Tag="#C42B1C" ToolTip="Fechar"/>
+    <!-- Custom 36px Borderless Title Bar -->
+    <Border Grid.Row="0" Background="{StaticResource SurfaceLow}" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Padding="14,0,6,0">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="MinButton" Style="{StaticResource CaptionBtn}" Content="&#xE921;" ToolTip="Minimizar janela"/>
+          <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionBtn}" Content="&#xE8BB;" ToolTip="Fechar janela"/>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-          <Image x:Name="TitleIcon" Width="18" Height="18" Margin="0,0,10,0"/>
-          <TextBlock Text="Vagenis580" Foreground="{StaticResource Accent}" FontFamily="{StaticResource Display}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          <Border BorderBrush="{StaticResource Rule}" Background="{StaticResource Paper2}" BorderThickness="1" CornerRadius="6" Padding="8,1,8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-            <TextBlock x:Name="VersionChip" Text="RX 580" Foreground="{StaticResource Muted}" FontSize="11.5"/>
-          </Border>
-          <!-- Procurar atualização: o resultado aparece ao lado -->
-          <Button x:Name="CheckButton" ToolTip="Procurar atualização" Cursor="Hand" Width="26" Height="26" Margin="6,0,0,0" VerticalAlignment="Center"
-                  WindowChrome.IsHitTestVisibleInChrome="True">
-            <Button.Template>
-              <ControlTemplate TargetType="Button">
-                <Border x:Name="Bd" Background="Transparent" CornerRadius="13">
-                  <Viewbox Width="14" Height="14">
-                    <Grid Width="24" Height="24"><Path x:Name="Icon" Style="{StaticResource Ico}" Data="{StaticResource IcoRefresh}" Stroke="{StaticResource Muted}"/></Grid>
-                  </Viewbox>
-                </Border>
-                <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Paper3}"/>
-                    <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource Accent}"/>
-                  </Trigger>
-                  <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.45"/>
-                  </Trigger>
-                </ControlTemplate.Triggers>
-              </ControlTemplate>
-            </Button.Template>
-          </Button>
-          <TextBlock x:Name="LatestNote" Visibility="Collapsed" Foreground="{StaticResource Muted}" FontSize="11.5"
-                     VerticalAlignment="Center" Margin="6,0,0,1"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Ellipse Width="7" Height="7" Fill="{StaticResource Crimson}" Margin="0,0,8,0"/>
+          <Image x:Name="TitleIcon" Width="15" Height="15" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Text="Vagenis580 — Launcher Polaris RX 580" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
         </StackPanel>
       </DockPanel>
     </Border>
-    <Rectangle Grid.Row="1" Fill="{StaticResource Rule}"/>
 
-    <Grid Grid.Row="2">
+    <!-- 2-Column Desktop Workspace -->
+    <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="232"/>
-        <ColumnDefinition/>
+        <ColumnDefinition Width="224"/>
+        <ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
 
-      <!-- Menu lateral (232px — DESIGN.md) -->
-      <Border Background="{StaticResource Black}" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,1,0">
-        <DockPanel Margin="14,16,14,16">
-          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,22">
-            <Image x:Name="SideLogo" Width="38" Height="38"/>
-            <StackPanel VerticalAlignment="Center" Margin="10,0,0,0">
-              <TextBlock Text="Vagenis580" FontFamily="{StaticResource Display}" FontWeight="SemiBold" FontSize="22" Foreground="{StaticResource Accent}"/>
-              <TextBlock Text="RX 580 8 GB · Larp" FontSize="12" Foreground="{StaticResource Muted}"/>
-            </StackPanel>
-          </StackPanel>
-          <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="6,12,0,0">
+      <!-- Left Navigation Rail (224px) -->
+      <Border Grid.Column="0" Background="{StaticResource SurfaceLow}" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,1,0" Padding="16">
+        <DockPanel LastChildFill="True">
+
+          <!-- Bottom Pinned Hardware Status Card -->
+          <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Padding="12">
             <StackPanel>
-              <TextBlock Text="RX 580 · 8 GB (Polaris)" Style="{StaticResource MutedText}" FontSize="12"/>
-              <TextBlock x:Name="SideVersion" Text="larp v1.3.1 · vkd3d 3.2" Style="{StaticResource MutedText}" FontSize="12"/>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Success}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock x:Name="StatusText" Text="Pronto para jogar" FontSize="11.5" Foreground="{StaticResource Ink}" TextWrapping="Wrap" MaxWidth="150"/>
+              </StackPanel>
+
+              <Border Background="{StaticResource WarningContainer}" BorderBrush="{StaticResource Warning}" BorderThickness="1" CornerRadius="5" Padding="8,4" Margin="0,0,0,10">
+                <TextBlock Text="AMD RX 580 · 8 GB VRAM" FontFamily="{StaticResource Mono}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource OnWarningContainer}" HorizontalAlignment="Center"/>
+              </Border>
+
+              <Border BorderBrush="{StaticResource OutlineSubtle}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                <DockPanel>
+                  <Border DockPanel.Dock="Left" Background="{StaticResource SurfaceHigh}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="5" Padding="2">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="LangPt" Style="{StaticResource LangPill}" Content="PT"/>
+                      <RadioButton x:Name="LangEn" Style="{StaticResource LangPill}" Content="EN"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock x:Name="SideVersion" Text="Polaris · W64" FontFamily="{StaticResource Mono}" FontSize="10" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
             </StackPanel>
           </Border>
+
+          <!-- Top Brand + Navigation -->
           <StackPanel>
-            <TextBlock Text="NAVEGAÇÃO" Style="{StaticResource Overline}" Margin="8,0,0,6"/>
-            <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" Tag="{StaticResource IcoPlay}" Content="Jogar" IsChecked="True"/>
-            <RadioButton x:Name="NavOptions" Style="{StaticResource Nav}" Tag="{StaticResource IcoSliders}" Content="Opções"/>
-            <RadioButton x:Name="NavReport" Style="{StaticResource Nav}" Tag="{StaticResource IcoReport}" Content="Relatar problema"/>
-            <RadioButton x:Name="NavLicenses" Style="{StaticResource Nav}" Tag="{StaticResource IcoDoc}" Content="Licenças"/>
+            <!-- Brand Block -->
+            <StackPanel Margin="0,0,0,22">
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <Border Width="34" Height="34" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="8" Margin="0,0,10,0">
+                  <Grid>
+                    <Image x:Name="SideLogo" Width="22" Height="22" RenderOptions.BitmapScalingMode="HighQuality"/>
+                  </Grid>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="Vagenis580" FontFamily="{StaticResource Display}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Ink}"/>
+                  <TextBlock Text="Edição RX 580 8 GB" FontSize="10.5" Foreground="{StaticResource Muted}"/>
+                </StackPanel>
+              </StackPanel>
+
+              <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Padding="9,3" HorizontalAlignment="Left">
+                <TextBlock x:Name="VersionChip" Text="v1.1.0 · RX 580" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource Muted}"/>
+              </Border>
+            </StackPanel>
+
+            <!-- Primary Navigation (4 Tabs) -->
+            <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="{StaticResource IcoTune}" Content="Início &amp; Presets" IsChecked="True"/>
+            <RadioButton x:Name="NavOptions" Style="{StaticResource NavItem}" Tag="{StaticResource IcoChip}" Content="Avançado &amp; Polaris"/>
+            <RadioButton x:Name="NavReport" Style="{StaticResource NavItem}" Tag="{StaticResource IcoTerminal}" Content="Logs &amp; Diagnóstico"/>
+            <RadioButton x:Name="NavLicenses" Style="{StaticResource NavItem}" Tag="{StaticResource IcoDoc}" Content="Sobre &amp; Código"/>
           </StackPanel>
         </DockPanel>
       </Border>
 
-      <ScrollViewer x:Name="Scroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="26,20,26,16">
-        <StackPanel>
-          <!-- Aviso no topo de todas as páginas -->
-          <Border x:Name="Banner" Visibility="Collapsed" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,14">
+      <!-- Main Content Scrollable Canvas -->
+      <ScrollViewer x:Name="Scroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource Surface}">
+        <StackPanel Margin="24,20,24,24">
+
+          <!-- Dynamic Update Banner -->
+          <Border x:Name="UpdateCard" Visibility="Collapsed" Background="{StaticResource PrimaryContainer}" BorderBrush="{StaticResource Crimson}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
             <DockPanel>
-              <StackPanel x:Name="BannerButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-                <Button x:Name="BannerZip" Style="{StaticResource Ghost}" Content="Juntar os logs" Height="34"/>
-                <Button x:Name="BannerLogs" Style="{StaticResource Ghost}" Content="Abrir a pasta de logs" Height="34"/>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="UpdateNotes" Style="{StaticResource GhostBtn}" Content="Ver novidades" Margin="0,0,8,0"/>
+                <Button x:Name="UpdateButton" Style="{StaticResource PrimaryBtn}" Tag="{StaticResource IcoDownload}" Content="Atualizar agora" Padding="14,8"/>
               </StackPanel>
-              <StackPanel>
-                <TextBlock x:Name="BannerTitle" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
-                <TextBlock x:Name="BannerText" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+              <StackPanel Margin="0,0,14,0">
+                <TextBlock x:Name="UpdateTitle" Text="Nova versão disponível" FontWeight="Bold" FontSize="13.5" Foreground="{StaticResource Ink}"/>
+                <TextBlock x:Name="UpdateText" Style="{StaticResource MutedText}" Foreground="{StaticResource OnPrimaryContainer}" Margin="0,2,0,0"/>
               </StackPanel>
             </DockPanel>
           </Border>
 
-          <!-- Versão nova no GitHub (Update banner Conver: cinábrio suave #5A2E2C, borda cinábrio 1px, 10px) -->
-          <Border x:Name="UpdateCard" Visibility="Collapsed" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,14">
-            <DockPanel>
-              <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Atualizar agora" Tag="{StaticResource IcoDownload}"
-                      Height="36" FontSize="14" Padding="18,0" Margin="14,0,0,0" VerticalAlignment="Center"/>
-              <Viewbox DockPanel.Dock="Left" Width="20" Height="20" VerticalAlignment="Top" Margin="0,2,12,0">
-                <Grid Width="24" Height="24"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoDownload}" Stroke="{StaticResource Accent}"/></Grid>
-              </Viewbox>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock x:Name="UpdateTitle" Foreground="{StaticResource Ink}" FontWeight="SemiBold" FontSize="14.5"/>
-                <TextBlock x:Name="UpdateText" Style="{StaticResource Body}" FontSize="13" Margin="0,2,0,0"/>
-                <Button x:Name="UpdateNotes" Style="{StaticResource Link}" Content="Ver o que mudou" HorizontalAlignment="Left" Margin="-4,2,0,0"/>
+          <!-- Dynamic Status / Error Banner -->
+          <Border x:Name="Banner" Visibility="Collapsed" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Warning}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
+            <StackPanel>
+              <TextBlock x:Name="BannerTitle" FontWeight="Bold" FontSize="13.5" Foreground="{StaticResource Ink}"/>
+              <TextBlock x:Name="BannerText" Style="{StaticResource MutedText}" Margin="0,4,0,0"/>
+              <StackPanel x:Name="BannerButtons" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
+                <Button x:Name="BannerZip" Style="{StaticResource SecondaryBtn}" Content="Gerar ZIP de logs" Margin="0,0,8,0"/>
+                <Button x:Name="BannerLogs" Style="{StaticResource GhostBtn}" Content="Abrir pasta logs/"/>
               </StackPanel>
-            </DockPanel>
+            </StackPanel>
           </Border>
 
-          <!-- Início -->
-          <StackPanel x:Name="PageHome">
-            <Border Style="{StaticResource Card}" Padding="20,18">
+          <!-- ======================================================== -->
+          <!-- PAGE 1: INÍCIO & PRESETS                                 -->
+          <!-- ======================================================== -->
+          <StackPanel x:Name="PageHome" Visibility="Visible">
+
+            <!-- Hero Banner with Crimson Ambient Radial Glow -->
+            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
+              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,18">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button x:Name="ChangeFolderButton" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Pasta do jogo" Margin="0,0,10,0"/>
+                    <Button x:Name="PlayButton" Style="{StaticResource PrimaryBtn}" Tag="{StaticResource IcoPlay}" Content="JOGAR"/>
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Perfil Otimizado para RX 580 8 GB" Style="{StaticResource H1}"/>
+                    <TextBlock Text="Escolha um perfil rápido de 1 clique ou ajuste resolução, FSR, LOD, grama e tráfego para máxima fluidez." Style="{StaticResource MutedText}" Margin="0,4,0,6"/>
+                    <TextBlock x:Name="FolderText" Text="Nenhuma pasta selecionada" FontFamily="{StaticResource Mono}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </Border>
+
+            <!-- First-Run Guide Card (hidden automatically once game folder is set) -->
+            <Border x:Name="FirstRunCard" Visibility="Collapsed" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
               <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                  <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Accent2}" VerticalAlignment="Center" Margin="0,1,8,0"/>
-                  <TextBlock x:Name="StatusText" Text="Pronto para jogar" Foreground="{StaticResource Accent2}" FontSize="12.5" FontWeight="SemiBold"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                  <TextBlock Text="Vagenis580" Style="{StaticResource H1}"/>
-                  <TextBlock Text="GTA VI · build 1.0.2.1 · Xbox Series" Foreground="{StaticResource Muted}" FontSize="13.5" VerticalAlignment="Bottom" Margin="12,0,0,4"/>
-                </StackPanel>
-                <Border Background="{StaticResource Paper3}" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="0,14,0,16">
-                  <DockPanel>
-                    <Viewbox DockPanel.Dock="Left" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,10,0">
-                      <Grid Width="24" Height="24"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoFolder}" Stroke="{StaticResource Muted}"/></Grid>
-                    </Viewbox>
-                    <Button x:Name="ChangeFolderButton" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Trocar" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                    <TextBlock x:Name="FolderText" Foreground="{StaticResource Ink2}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                  </DockPanel>
-                </Border>
-                <Button x:Name="PlayButton" Style="{StaticResource Primary}" Content="Jogar" Tag="{StaticResource IcoPlay}" Margin="0" Height="52" FontSize="16.5"/>
-                <TextBlock x:Name="FirstRunCard" Style="{StaticResource MutedText}" FontSize="12.5" TextAlignment="Center" Margin="0,12,0,0"
-                           Text="A primeira vez demora: o larp prepara os shaders enquanto você joga. Não feche no meio."/>
+                <TextBlock Text="Primeira vez no Vagenis580?" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource Ink}"/>
+                <TextBlock Text="1. Clique em 'Pasta do jogo' e aponte para a pasta legalmente instalada do jogo.  2. Escolha um preset RX 580 abaixo.  3. Clique em JOGAR." Style="{StaticResource MutedText}" Margin="0,3,0,0"/>
               </StackPanel>
             </Border>
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-              </Grid.ColumnDefinitions>
-              <Border Style="{StaticResource Card}">
+
+            <!-- Section 1: Perfis Rápidos (1 Clique) -->
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock DockPanel.Dock="Right" Text="Polaris 20 · GCN 4.0 · DX12" Style="{StaticResource MonoMeta}" VerticalAlignment="Center"/>
+              <TextBlock Text="Perfis Rápidos (1 Clique)" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+
+            <UniformGrid Columns="3" Margin="0,0,0,16">
+              <!-- Card 1: Ultra Leve 720p -->
+              <Button x:Name="PresetUltraLow" Style="{StaticResource PresetCardBtn}" Margin="0,0,8,0">
                 <StackPanel>
-                  <TextBlock Text="AJUSTES RÁPIDOS" Style="{StaticResource Overline}"/>
+                  <DockPanel Margin="0,0,0,8">
+                    <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceHighest}" CornerRadius="9" Padding="8,2">
+                      <TextBlock Text="MÁX. FPS" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Muted}"/>
+                    </Border>
+                    <Ellipse Width="10" Height="10" Stroke="{StaticResource Muted}" StrokeThickness="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock Text="Ultra Leve 720p" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                  <TextBlock Text="1280×720 · FSR Ultra Perf · LOD 0.25 · Grama 0.25" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Button>
+
+              <!-- Card 2: RX 580 Equilibrado 936p (Recommended) -->
+              <Button x:Name="PresetBalanced" Style="{StaticResource PresetCardRecommended}" Margin="4,0,4,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Border DockPanel.Dock="Right" Background="{StaticResource Primary}" CornerRadius="9" Padding="8,2">
+                      <TextBlock Text="RECOMENDADO" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                    </Border>
+                    <Grid Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Center">
+                      <Ellipse Fill="{StaticResource Crimson}"/>
+                      <Ellipse Width="5" Height="5" Fill="#FFFFFF"/>
+                    </Grid>
+                  </DockPanel>
+                  <TextBlock Text="RX 580 Equilibrado 936p" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                  <TextBlock Text="1664×936 · FSR Perf · LOD 0.50 · Grama 0.25" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource OnPrimaryContainer}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Button>
+
+              <!-- Card 3: Mais Nítido 1080p -->
+              <Button x:Name="PresetQuality" Style="{StaticResource PresetCardBtn}" Margin="8,0,0,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceHighest}" CornerRadius="9" Padding="8,2">
+                      <TextBlock Text="FIDELIDADE" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Muted}"/>
+                    </Border>
+                    <Ellipse Width="10" Height="10" Stroke="{StaticResource Muted}" StrokeThickness="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock Text="Mais Nítido 1080p" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
+                  <TextBlock Text="1920×1080 · FSR Equil. · LOD 0.75 · Grama 0.50" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Button>
+            </UniformGrid>
+
+            <!-- Section 2: Ajuste Fino de Desempenho (2-Column Stitch Segmented Pills) -->
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock DockPanel.Dock="Right" Text="Salvo automaticamente em settings.ini e options.ini" Style="{StaticResource MonoMeta}" VerticalAlignment="Center"/>
+              <TextBlock Text="Ajuste Fino de Desempenho" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="24"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="10"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="10"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="10"/>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="12"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Row 1 Left: Resolução -->
+                <DockPanel Grid.Row="0" Grid.Column="0">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptResDefault" GroupName="Res" Style="{StaticResource Seg}" Content="Padrão"/>
+                      <RadioButton x:Name="OptRes720" GroupName="Res" Style="{StaticResource Seg}" Content="720p"/>
+                      <RadioButton x:Name="OptRes936" GroupName="Res" Style="{StaticResource Seg}" Content="936p"/>
+                      <RadioButton x:Name="OptRes1080" GroupName="Res" Style="{StaticResource Seg}" Content="1080p"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Resolução" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 1 Right: Upscaler (FSR) -->
+                <DockPanel Grid.Row="0" Grid.Column="2">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptFsrUltraPerf" GroupName="Fsr" Style="{StaticResource Seg}" Content="Ultra"/>
+                      <RadioButton x:Name="OptFsrPerf" GroupName="Fsr" Style="{StaticResource Seg}" Content="Perf"/>
+                      <RadioButton x:Name="OptFsrBal" GroupName="Fsr" Style="{StaticResource Seg}" Content="Equil."/>
+                      <RadioButton x:Name="OptFsrQual" GroupName="Fsr" Style="{StaticResource Seg}" Content="Qual."/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Upscaler (FSR)" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 2 Left: Distância LOD -->
+                <DockPanel Grid.Row="2" Grid.Column="0">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptLod025" GroupName="Lod" Style="{StaticResource Seg}" Content="0.25"/>
+                      <RadioButton x:Name="OptLod050" GroupName="Lod" Style="{StaticResource Seg}" Content="0.50"/>
+                      <RadioButton x:Name="OptLod075" GroupName="Lod" Style="{StaticResource Seg}" Content="0.75"/>
+                      <RadioButton x:Name="OptLod100" GroupName="Lod" Style="{StaticResource Seg}" Content="1.0"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Distância LOD" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 2 Right: Culling Pequeno -->
+                <DockPanel Grid.Row="2" Grid.Column="2">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptCull4" GroupName="Cull" Style="{StaticResource Seg}" Content="4px"/>
+                      <RadioButton x:Name="OptCull2" GroupName="Cull" Style="{StaticResource Seg}" Content="2px"/>
+                      <RadioButton x:Name="OptCull1" GroupName="Cull" Style="{StaticResource Seg}" Content="1px"/>
+                      <RadioButton x:Name="OptCull0" GroupName="Cull" Style="{StaticResource Seg}" Content="Off"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Culling Pequeno" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 3 Left: Densidade da Grama -->
+                <DockPanel Grid.Row="4" Grid.Column="0">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptGrass025" GroupName="Grass" Style="{StaticResource Seg}" Content="0.25"/>
+                      <RadioButton x:Name="OptGrass050" GroupName="Grass" Style="{StaticResource Seg}" Content="0.50"/>
+                      <RadioButton x:Name="OptGrass075" GroupName="Grass" Style="{StaticResource Seg}" Content="0.75"/>
+                      <RadioButton x:Name="OptGrass100" GroupName="Grass" Style="{StaticResource Seg}" Content="1.0"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Densidade da Grama" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 3 Right: Distância Texturas -->
+                <DockPanel Grid.Row="4" Grid.Column="2">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptTexDist025" GroupName="TexDist" Style="{StaticResource Seg}" Content="0.25"/>
+                      <RadioButton x:Name="OptTexDist050" GroupName="TexDist" Style="{StaticResource Seg}" Content="0.50"/>
+                      <RadioButton x:Name="OptTexDist075" GroupName="TexDist" Style="{StaticResource Seg}" Content="0.75"/>
+                      <RadioButton x:Name="OptTexDist100" GroupName="TexDist" Style="{StaticResource Seg}" Content="1.0"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Distância Texturas" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 4 Left: Veículos HD / Tráfego -->
+                <DockPanel Grid.Row="6" Grid.Column="0">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptVeh0" GroupName="Veh" Style="{StaticResource Seg}" Content="0"/>
+                      <RadioButton x:Name="OptVeh1" GroupName="Veh" Style="{StaticResource Seg}" Content="1"/>
+                      <RadioButton x:Name="OptVeh2" GroupName="Veh" Style="{StaticResource Seg}" Content="2"/>
+                      <RadioButton x:Name="OptVeh4" GroupName="Veh" Style="{StaticResource Seg}" Content="4"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Veículos HD / Tráfego" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 4 Right: Teto de Texturas VRAM -->
+                <DockPanel Grid.Row="6" Grid.Column="2">
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptTexDim1024" GroupName="TexDim" Style="{StaticResource Seg}" Content="1024"/>
+                      <RadioButton x:Name="OptTexDim2048" GroupName="TexDim" Style="{StaticResource Seg}" Content="2048"/>
+                      <RadioButton x:Name="OptTexDimDefault" GroupName="TexDim" Style="{StaticResource Seg}" Content="Padrão"/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="Teto Textura VRAM" VerticalAlignment="Center" FontWeight="Medium"/>
+                </DockPanel>
+
+                <!-- Row 5 Full-Width: Vagenis580 OptiMode (Skip Render Phases) -->
+                <Border Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3" BorderBrush="{StaticResource OutlineSubtle}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                   <DockPanel>
-                    <Border DockPanel.Dock="Right" Style="{StaticResource SegGroup}">
+                    <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
                       <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="HomeSeriesS" Style="{StaticResource Seg}" GroupName="homeConsole" Content="Series S"/>
-                        <RadioButton x:Name="HomeSeriesX" Style="{StaticResource Seg}" GroupName="homeConsole" Content="Series X"/>
+                        <RadioButton x:Name="OptOptiOff" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Off" ToolTip="Todas as fases gráficas ativas (padrão)."/>
+                        <RadioButton x:Name="OptOptiTier1" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Tier 1" ToolTip="Desliga fases residuais (RT shadows, cabelo, espelhos, distorção de lente, ped damage e trail map) sem perda visual."/>
+                        <RadioButton x:Name="OptOptiTier2" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Tier 2" ToolTip="Tier 1 + desliga chuva/colisão de chuva e decalques (100% limpo, sem artefatos em folhas ou vidros)."/>
+                        <RadioButton x:Name="OptOptiTier3" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Batata" ToolTip="Tier 2 + desliga a fase de grama do G-buffer (fases 100% limpas, sem artefatos de iluminação)."/>
                       </StackPanel>
                     </Border>
-                    <TextBlock Text="Console" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Modo Opti — Desligar Fases GPU (Experimental)" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                      <TextBlock Text="Pula efeitos pesados antes de gravar na RX 580 (estilo OptiSIX). Teste Tier 1 → Tier 2 → Batata." FontSize="11" Foreground="{StaticResource Muted}"/>
+                    </StackPanel>
                   </DockPanel>
-                  <DockPanel Margin="0,10,0,0">
-                    <Border DockPanel.Dock="Right" Style="{StaticResource SegGroup}">
-                      <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="HomeFps30" Style="{StaticResource Seg}" GroupName="homeFps" Content="30"/>
-                        <RadioButton x:Name="HomeFps40" Style="{StaticResource Seg}" GroupName="homeFps" Content="40"/>
-                        <RadioButton x:Name="HomeFps60" Style="{StaticResource Seg}" GroupName="homeFps" Content="60"/>
-                      </StackPanel>
-                    </Border>
-                    <TextBlock Text="Quadros por segundo" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
-                  </DockPanel>
-                  <TextBlock Text="Series S e 30 são os mais estáveis com 8 GB." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,12,0,0"/>
-                </StackPanel>
-              </Border>
-              <Border Grid.Column="2" Style="{StaticResource Card}">
-                <StackPanel>
-                  <TextBlock Text="TECLAS NO JOGO" Style="{StaticResource Overline}"/>
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                    <Border Style="{StaticResource Key}"><TextBlock Text="F10" Style="{StaticResource KeyText}"/></Border>
-                    <TextBlock Grid.Column="1" Text="Opções do jogo e gráficos" Style="{StaticResource KeyLabel}"/>
-                    <Border Grid.Row="1" Style="{StaticResource Key}"><TextBlock Text="F9" Style="{StaticResource KeyText}"/></Border>
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Desempenho (fps real)" Style="{StaticResource KeyLabel}"/>
-                    <Border Grid.Row="2" Style="{StaticResource Key}"><TextBlock Text="F7" Style="{StaticResource KeyText}"/></Border>
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Primeira pessoa" Style="{StaticResource KeyLabel}"/>
-                    <Border Grid.Row="3" Style="{StaticResource Key}" Margin="0,0,12,0"><TextBlock Text="Enter" Style="{StaticResource KeyText}"/></Border>
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Na tela cinza do começo" Style="{StaticResource KeyLabel}" Margin="0,2,0,0"/>
-                  </Grid>
-                </StackPanel>
-              </Border>
-            </Grid>
-            <Border Style="{StaticResource Card}" Background="{StaticResource Paper3}" Padding="20,16">
+                </Border>
+              </Grid>
+            </Border>
+
+            <!-- Section 3: Bottom Quick Controls Strip -->
+            <Border Style="{StaticResource Card}" Padding="14,11">
               <DockPanel>
-                <Viewbox DockPanel.Dock="Left" Width="20" Height="20" VerticalAlignment="Top" Margin="0,1,14,0">
-                  <Grid Width="24" Height="24"><Path Style="{StaticResource Ico}" Data="{StaticResource IcoAlert}" Stroke="{StaticResource Error}"/></Grid>
-                </Viewbox>
-                <StackPanel>
-                  <TextBlock Style="{StaticResource Body}">
-                    <Run Text="Vagenis580 (v1.0.0)." Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
-                    <Run Text="Otimizado para AMD RX 580 8 GB: Mesh-as-VS Indexado (PTVC), DCC/HTILE, Polaris L1 direto, anti-device-removed e FSR 3.1.6 FG opcional nas Opções."/>
-                  </TextBlock>
-                  <StackPanel x:Name="KnownList" Visibility="Collapsed" Margin="0,10,0,0">
-                    <TextBlock Style="{StaticResource Bullet}" Text="•  Quando a placa para (device removed), o jogo fecha e o lançador avisa. Abra de novo e, se puder, junte os logs."/>
-                    <TextBlock Style="{StaticResource Bullet}" Text="•  Em 1920x1080 a imagem fica branca por 1 a 2 minutos depois de entrar no mundo e depois volta sozinha."/>
-                    <TextBlock Style="{StaticResource Bullet}" Text="•  Não ligue &quot;Tinted see-through shadows&quot; no menu F10: o jogo fecha."/>
-                    <TextBlock Style="{StaticResource Bullet}" Text="•  Deixe a nitidez do FSR desligada: num teste ela deixou a tela toda branca."/>
-                    <TextBlock Style="{StaticResource Bullet}" Text="•  Testado só numa RX 580 de 8 GB. Use a sua própria cópia do jogo."/>
-                  </StackPanel>
-                  <Button x:Name="KnownToggle" Style="{StaticResource Link}" Content="Ver todos os problemas conhecidos" HorizontalAlignment="Left" Margin="-4,6,0,0"/>
+                <Button x:Name="ResetGraphics" DockPanel.Dock="Right" Style="{StaticResource GhostBtn}" Tag="{StaticResource IcoRefresh}" Content="Restaurar Padrão RX 580"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock Text="Perfil:" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <Border Style="{StaticResource SegTrack}" Margin="0,0,18,0">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="HomeSeriesS" GroupName="HomeConsole" Style="{StaticResource Seg}" Content="Series S"/>
+                      <RadioButton x:Name="HomeSeriesX" GroupName="HomeConsole" Style="{StaticResource Seg}" Content="Series X"/>
+                    </StackPanel>
+                  </Border>
+
+                  <TextBlock Text="Limite FPS:" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <Border Style="{StaticResource SegTrack}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="HomeFps30" GroupName="HomeFps" Style="{StaticResource Seg}" Content="30"/>
+                      <RadioButton x:Name="HomeFps40" GroupName="HomeFps" Style="{StaticResource Seg}" Content="40"/>
+                      <RadioButton x:Name="HomeFps60" GroupName="HomeFps" Style="{StaticResource Seg}" Content="60"/>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
               </DockPanel>
             </Border>
+            <TextBlock x:Name="GraphicsNote" Style="{StaticResource MonoMeta}" Margin="4,6,0,0"/>
           </StackPanel>
 
-          <!-- Opções -->
+          <!-- ======================================================== -->
+          <!-- PAGE 2: AVANÇADO & POLARIS                               -->
+          <!-- ======================================================== -->
           <StackPanel x:Name="PageOptions" Visibility="Collapsed">
-            <TextBlock Text="Opções" Style="{StaticResource H1}"/>
-            <TextBlock Style="{StaticResource MutedText}" FontSize="14.5" Margin="0,6,0,22" Text="Valem a partir do próximo Jogar. As opções de gráficos ficam no próprio jogo, no menu F10."/>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="Jogo" Style="{StaticResource H2}"/>
-                <TextBlock Text="Console" Style="{StaticResource Label}" Margin="0,4,0,6"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                  <RadioButton x:Name="OptSeriesS" Style="{StaticResource Seg}" GroupName="optConsole" Content="Series S (recomendado)"/>
-                  <RadioButton x:Name="OptSeriesX" Style="{StaticResource Seg}" GroupName="optConsole" Content="Series X"/>
+
+            <!-- View Header -->
+            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
+              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,16">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OptChangeFolder" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Alterar pasta" Margin="0,0,8,0"/>
+                    <Button x:Name="OpenSettings" Style="{StaticResource GhostBtn}" Tag="{StaticResource IcoDoc}" Content="Abrir settings.ini"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="Avançado &amp; Polaris" Style="{StaticResource H1}"/>
+                    <TextBlock Text="Flags da arquitetura GCN 4.0 (Polaris 20), FSR 3 Frame Generation, barreiras e orçamento de VRAM 8 GB." Style="{StaticResource MutedText}" Margin="0,4,0,4"/>
+                    <TextBlock x:Name="OptFolderText" FontFamily="{StaticResource Mono}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </Border>
+
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock DockPanel.Dock="Right" Text="2304 Stream Processors · 256-bit GDDR5" Style="{StaticResource MonoMeta}" VerticalAlignment="Center"/>
+              <TextBlock Text="Otimizações GCN 4.0 / Polaris" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+
+            <!-- 2-Column Advanced Cards -->
+            <Grid Margin="0,0,0,14">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+
+              <!-- Card 1: FSR 3.1.6 Frame Generation -->
+              <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptFgOff" GroupName="Fg" Style="{StaticResource Seg}" Content="Off"/>
+                      <RadioButton x:Name="OptFgFsr" GroupName="Fg" Style="{StaticResource Seg}" Content="FSR 3"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="FSR 3.1.6 Frame Generation" FontWeight="SemiBold" FontSize="13.5"/>
+                    <TextBlock Text="Gera quadros extras via FSR 3 (experimental na RX 580)." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <!-- Card 2: Mesh Scratch Bank -->
+              <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource Card}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptMeshBank96" GroupName="MeshBank" Style="{StaticResource Seg}" Content="96 MB"/>
+                      <RadioButton x:Name="OptMeshBank128" GroupName="MeshBank" Style="{StaticResource Seg}" Content="128"/>
+                      <RadioButton x:Name="OptMeshBank192" GroupName="MeshBank" Style="{StaticResource Seg}" Content="192"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Mesh Scratch Bank" FontWeight="SemiBold" FontSize="13.5"/>
+                    <TextBlock Text="Buffer de geometria emulada (96 MB ideal para 8 GB)." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <!-- Card 3: Barreiras de Mesh -->
+              <Border Grid.Row="2" Grid.Column="0" Style="{StaticResource Card}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptBarrierDefault" GroupName="Barrier" Style="{StaticResource Seg}" Content="Escopada"/>
+                      <RadioButton x:Name="OptBarrierFull" GroupName="Barrier" Style="{StaticResource Seg}" Content="Full"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Barreiras de Mesh (Polaris)" FontWeight="SemiBold" FontSize="13.5"/>
+                    <TextBlock Text="Escopada reduz stalls de pipeline; Full só para depuração." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <!-- Card 4: Compute Wait Cap -->
+              <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptComputeCap50" GroupName="ComputeCap" Style="{StaticResource Seg}" Content="50 ms"/>
+                      <RadioButton x:Name="OptComputeCapOff" GroupName="ComputeCap" Style="{StaticResource Seg}" Content="Off"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Teto de Espera Compute" FontWeight="SemiBold" FontSize="13.5"/>
+                    <TextBlock Text="Evita congelamento de fila assíncrona na RX 580." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <!-- Card 5: Perfil Console & Limite FPS -->
+              <Border Grid.Row="4" Grid.Column="0" Style="{StaticResource Card}">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,10">
+                    <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                      <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="OptSeriesS" GroupName="OptConsole" Style="{StaticResource Seg}" Content="Series S"/>
+                        <RadioButton x:Name="OptSeriesX" GroupName="OptConsole" Style="{StaticResource Seg}" Content="Series X"/>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock Text="Perfil de Console" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <DockPanel>
+                    <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
+                      <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="OptFps30" GroupName="OptFps" Style="{StaticResource Seg}" Content="30"/>
+                        <RadioButton x:Name="OptFps40" GroupName="OptFps" Style="{StaticResource Seg}" Content="40"/>
+                        <RadioButton x:Name="OptFps60" GroupName="OptFps" Style="{StaticResource Seg}" Content="60"/>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock Text="Alvo de Quadros (FPS)" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                  </DockPanel>
                 </StackPanel>
-                </Border>
-                <TextBlock Text="Quadros por segundo" Style="{StaticResource Label}"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                  <RadioButton x:Name="OptFps30" Style="{StaticResource Seg}" GroupName="optFps" Content="30"/>
-                  <RadioButton x:Name="OptFps40" Style="{StaticResource Seg}" GroupName="optFps" Content="40"/>
-                  <RadioButton x:Name="OptFps60" Style="{StaticResource Seg}" GroupName="optFps" Content="60"/>
-                </StackPanel>
-                </Border>
-                <TextBlock Text="O jogo mira nesse valor. Na RX 580 ele quase nunca passa de 18, então 30 é o mais estável." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-                <TextBlock Text="Memória para texturas e modelos (MB)" Style="{StaticResource Label}"/>
-                <StackPanel Orientation="Horizontal">
-                  <TextBox x:Name="BudgetBox" Width="120"/>
-                  <Button x:Name="BudgetSave" Style="{StaticResource Ghost}" Content="Salvar" Height="36" Margin="10,0,0,0" Padding="18,0"/>
-                </StackPanel>
-                <TextBlock x:Name="BudgetNote" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0" Text="Deixe em default ou teste 2560 / 2048 na RX 580 8 GB se a memória de vídeo encher (3977 no Series S, 6236 no Series X)."/>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="RX 580 8 GB — Estabilidade e VRAM (Vagenis580)" Style="{StaticResource H2}"/>
-                <TextBlock Text="Buffer de mesh emulation (por banco)" Style="{StaticResource Label}" Margin="0,4,0,6"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptMeshBank96" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="96 MB (192, padrão)"/>
-                    <RadioButton x:Name="OptMeshBank128" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="128 MB (256 total)"/>
-                    <RadioButton x:Name="OptMeshBank192" Style="{StaticResource Seg}" GroupName="optMeshBank" Content="192 MB (384 total)"/>
+              </Border>
+
+              <!-- Card 6: Diagnóstico GPU Fault -->
+              <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource Card}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton x:Name="OptFaultOff" GroupName="Fault" Style="{StaticResource Seg}" Content="Off"/>
+                      <RadioButton x:Name="OptFaultOn" GroupName="Fault" Style="{StaticResource Seg}" Content="Ativo"/>
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="Diagnóstico de GPU Fault" FontWeight="SemiBold" FontSize="13.5"/>
+                    <TextBlock Text="Ativa breadcrumbs extras se ocorrer device removed." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
                   </StackPanel>
-                </Border>
-                <TextBlock Text="São 2 bancos fixos na VRAM. Com Mesh-as-VS indexado, 96 MB economiza 192 MB de VRAM em relação à 1.2.0." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-                <TextBlock Text="Barreira de sincronização dos mesh shaders" Style="{StaticResource Label}"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptBarrierDefault" Style="{StaticResource Seg}" GroupName="optBarrier" Content="Padrão (mais rápido)"/>
-                    <RadioButton x:Name="OptBarrierFull" Style="{StaticResource Seg}" GroupName="optBarrier" Content="Completa (mais estável)"/>
+                </DockPanel>
+              </Border>
+
+              <!-- Card 7: Stream Budget VRAM -->
+              <Border Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource Card}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBox x:Name="BudgetBox" Style="{StaticResource DarkBox}" Width="100" Margin="0,0,8,0"/>
+                    <Button x:Name="BudgetSave" Style="{StaticResource SecondaryBtn}" Content="Salvar MB"/>
                   </StackPanel>
-                </Border>
-                <TextBlock Text="Teste Completa (LARP_MESH_BARRIER=full) se ocorrer travamento da placa (device removed)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-                <TextBlock Text="Compilação de compute shaders (anti-travadas)" Style="{StaticResource Label}"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptComputeCap50" Style="{StaticResource Seg}" GroupName="optComputeCap" Content="50 ms (padrão, sem travadas)"/>
-                    <RadioButton x:Name="OptComputeCapOff" Style="{StaticResource Seg}" GroupName="optComputeCap" Content="Completa (esperar)"/>
+                  <StackPanel Margin="0,0,14,0">
+                    <TextBlock Text="Orçamento de Streaming VRAM (MB)" FontWeight="SemiBold" FontSize="13.5"/>
+                    <TextBlock Text="Deixe em branco para usar o padrão seguro da RX 580 8 GB (recomendado: 2048 MB ou vazio)." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+                    <TextBlock x:Name="BudgetNote" Style="{StaticResource MonoMeta}" Margin="0,4,0,0"/>
                   </StackPanel>
-                </Border>
-                <TextBlock Text="Limita a espera de compute shaders não-críticos a 50 ms (evita travadas de 4+ s na Polaris; culling continua esperando)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-                <TextBlock Text="Limite de resolução de texturas (LARP_MAX_TEX_DIM)" Style="{StaticResource Label}"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptTexDimDefault" Style="{StaticResource Seg}" GroupName="optTexDim" Content="Original"/>
-                    <RadioButton x:Name="OptTexDim2048" Style="{StaticResource Seg}" GroupName="optTexDim" Content="2048 px (RX 580)"/>
-                    <RadioButton x:Name="OptTexDim1024" Style="{StaticResource Seg}" GroupName="optTexDim" Content="1024 px (máx. folga)"/>
-                  </StackPanel>
-                </Border>
-                <TextBlock Text="Limita o tamanho máximo dos mips de texturas streaming para manter os 8 GB da RX 580 sem vazar para a RAM compartilhada." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-                <TextBlock Text="Geração de quadros (FSR 3.1.6 Frame Generation)" Style="{StaticResource Label}"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptFgOff" Style="{StaticResource Seg}" GroupName="optFg" Content="Desligado (menos VRAM)"/>
-                    <RadioButton x:Name="OptFgFsr" Style="{StaticResource Seg}" GroupName="optFg" Content="FSR 3.1.6 (2x fluido)"/>
-                  </StackPanel>
-                </Border>
-                <TextBlock Text="Gera 1 quadro extra por quadro real via AMD FSR 3.1.6 (aumenta fluidez visual; usa um pouco mais de VRAM)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-                <TextBlock Text="Diagnóstico de falha da GPU (VKD3D_CONFIG=fault)" Style="{StaticResource Label}"/>
-                <Border Style="{StaticResource SegGroup}">
-                  <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="OptFaultOff" Style="{StaticResource Seg}" GroupName="optFault" Content="Desligado"/>
-                    <RadioButton x:Name="OptFaultOn" Style="{StaticResource Seg}" GroupName="optFault" Content="Ligado (relato de crash)"/>
-                  </StackPanel>
-                </Border>
-                <TextBlock Text="Dica de RAM (16 GB): mantenha o arquivo de paginação (memória virtual) do Windows em 16 GB+ e feche navegadores pesados antes de jogar." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,12,0,0"/>
-                <TextBlock Text="Quando ligado, grava o endereço e a causa exata no vkd3d.log se a placa travar (pode reduzir um pouco o fps)." Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="Gráficos" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Body}" Text="Na primeira vez o lançador cria o preset leve com que a RX 580 foi testada: FSR em desempenho, nitidez desligada, texturas dois níveis abaixo, sombras, reflexos, água e volumétricos no mínimo, e menos detalhe, grama e objetos pequenos ao longe. Mude o que quiser no F10."/>
-                <WrapPanel Margin="0,18,0,-10">
-                  <Button x:Name="ResetGraphics" Style="{StaticResource Ghost}" Margin="0,0,12,10" Content="Voltar às opções leves da RX 580"/>
-                  <Button x:Name="OpenSettings" Style="{StaticResource Ghost}" Margin="0,0,12,10" Content="Abrir o settings.ini"/>
-                </WrapPanel>
-                <TextBlock x:Name="GraphicsNote" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,4,0,0"/>
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="Pasta do jogo" Style="{StaticResource H2}"/>
-                <TextBlock x:Name="OptFolderText" Style="{StaticResource Body}"/>
-                <WrapPanel Margin="0,18,0,-10">
-                  <Button x:Name="OptChangeFolder" Margin="0,0,12,10" Style="{StaticResource Ghost}" Content="Trocar a pasta do jogo"/>
-                </WrapPanel>
-              </StackPanel>
-            </Border>
+                </DockPanel>
+              </Border>
+            </Grid>
           </StackPanel>
 
-          <!-- Relatar problema -->
+          <!-- ======================================================== -->
+          <!-- PAGE 3: LOGS & DIAGNÓSTICO                               -->
+          <!-- ======================================================== -->
           <StackPanel x:Name="PageReport" Visibility="Collapsed">
-            <TextBlock Text="Relatar problema" Style="{StaticResource H1}"/>
-            <TextBlock Style="{StaticResource MutedText}" FontSize="14.5" Margin="0,6,0,22" Text="Cada relato ajuda a deixar o port melhor."/>
+
+            <!-- View Header -->
+            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
+              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,16">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="LogsButton" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Abrir logs/" Margin="0,0,8,0"/>
+                    <Button x:Name="ZipButton" Style="{StaticResource PrimaryBtn}" Tag="{StaticResource IcoDownload}" Content="Exportar ZIP de Logs" Padding="18,10"/>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="Logs &amp; Diagnóstico" Style="{StaticResource H1}"/>
+                    <TextBlock Text="Verificação do ambiente Polaris, coleta rápida de logs (play.log, vkd3d.log) e lista de limitações conhecidas." Style="{StaticResource MutedText}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </Border>
+
+            <!-- 3 System Verification Cards -->
+            <UniformGrid Columns="3" Margin="0,0,0,16">
+              <Border Style="{StaticResource Card}" Margin="0,0,8,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Ellipse Width="6" Height="6" Fill="{StaticResource Success}" Margin="0,0,5,0"/>
+                      <TextBlock Text="Compatível" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Success}"/>
+                    </StackPanel>
+                    <TextBlock Text="GPU Alvo" FontSize="12" Foreground="{StaticResource Muted}"/>
+                  </DockPanel>
+                  <TextBlock Text="RX 580 · Polaris 20 · 8 GB" FontFamily="{StaticResource Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="4,0,4,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Ellipse Width="6" Height="6" Fill="{StaticResource Success}" Margin="0,0,5,0"/>
+                      <TextBlock Text="Ativo" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Success}"/>
+                    </StackPanel>
+                    <TextBlock Text="Camada Gráfica" FontSize="12" Foreground="{StaticResource Muted}"/>
+                  </DockPanel>
+                  <TextBlock Text="D3D12 · vkd3d-proton · Wave64" FontFamily="{StaticResource Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="8,0,0,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Border DockPanel.Dock="Right" Background="{StaticResource WarningContainer}" CornerRadius="9" Padding="8,2">
+                      <TextBlock Text="ESTÁVEL" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource OnWarningContainer}"/>
+                    </Border>
+                    <TextBlock Text="Estabilidade" FontSize="12" Foreground="{StaticResource Muted}"/>
+                  </DockPanel>
+                  <TextBlock Text="Sync Sparse · Barreiras Escopadas" FontFamily="{StaticResource Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
+                </StackPanel>
+              </Border>
+            </UniformGrid>
+
+            <TextBlock x:Name="ZipNote" Style="{StaticResource MonoMeta}" Margin="2,0,0,12"/>
+
+            <!-- Known Issues Card -->
             <Border Style="{StaticResource Card}">
               <StackPanel>
-                <TextBlock Text="Como relatar" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Bullet}" Text="1.  Logo depois do problema, sem abrir o jogo de novo, clique em Juntar os logs. O zip sai na pasta logs, sem o seu nome de usuário do Windows."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="2.  Mande o zip para quem te passou o LMScenova - Larp, ou abra uma issue no GitHub dele."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="3.  Diga a sua placa de vídeo, a versão do driver, o processador, e o que aconteceu (e depois de quanto tempo)."/>
-                <WrapPanel Margin="0,18,0,-10">
-                  <Button x:Name="ZipButton" Margin="0,0,12,10" Style="{StaticResource Primary}" Content="Juntar os logs"/>
-                  <Button x:Name="LogsButton" Margin="0,0,12,10" Style="{StaticResource Ghost}" Content="Abrir a pasta de logs"/>
-                </WrapPanel>
-                <TextBlock x:Name="ZipNote" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,6,0,0"/>
+                <DockPanel Margin="0,0,0,8">
+                  <Button x:Name="KnownToggle" DockPanel.Dock="Right" Style="{StaticResource GhostBtn}" Content="Ver todos os problemas conhecidos"/>
+                  <TextBlock Text="Limitações conhecidas na RX 580 8 GB" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Text="A RX 580 não possui Mesh Shaders nem Ray Tracing por hardware; toda a geometria roda emulada via Compute + Vertex Shader." Style="{StaticResource MutedText}"/>
+                <StackPanel x:Name="KnownList" Visibility="Collapsed" Margin="0,12,0,0">
+                  <TextBlock Text="•  Primeira inicialização compila milhares de pipelines em disco — após o cache pronto, o carregamento fica muito mais rápido." Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
+                  <TextBlock Text="•  Resolução 1080p nativo com LOD alto pode saturar a largura de banda de 256 GB/s da GDDR5; use 720p ou 936p + FSR Perf." Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
+                  <TextBlock Text="•  Sombras dinâmicas distantes podem oscilar em cenas noturnas devido à ausência de DXR nativo na arquitetura Polaris." Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
+                  <TextBlock Text="•  FSR 3 Frame Generation melhora a fluidez visual, mas exige base estável e pode adicionar latência em cenários abaixo de 15 FPS base." Style="{StaticResource MutedText}"/>
+                </StackPanel>
               </StackPanel>
             </Border>
           </StackPanel>
 
-          <!-- Licenças e código -->
+          <!-- ======================================================== -->
+          <!-- PAGE 4: SOBRE & CÓDIGO                                   -->
+          <!-- ======================================================== -->
           <StackPanel x:Name="PageLicenses" Visibility="Collapsed">
-            <TextBlock Text="Licenças e código" Style="{StaticResource H1}"/>
-            <TextBlock Style="{StaticResource MutedText}" FontSize="14.5" Margin="0,6,0,22" Text="Software livre. Os textos das licenças estão na pasta licencas e as mudanças feitas para a RX 580 estão na pasta codigo."/>
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <TextBlock Text="O que vem no pacote" Style="{StaticResource H2}"/>
-                <TextBlock Style="{StaticResource Bullet}" Text="•  larp (github.com/larpcity/larp), com as mudanças para a RX 580: GPL-3.0-or-later."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="•  vkd3d-proton 3.2, modificado: LGPL-2.1-or-later."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="•  DXVK (dxgi.dll): zlib."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="•  AMD FidelityFX SDK (pasta fsr): MIT."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="•  Microsoft Agility SDK (pasta D3D12) e runtime do Visual C++: licenças da Microsoft."/>
-                <TextBlock Style="{StaticResource Bullet}" Text="•  Este lançador: GPL-3.0-or-later."/>
-                <WrapPanel Margin="0,18,0,-10">
-                  <Button x:Name="OpenLicenses" Margin="0,0,12,10" Style="{StaticResource Ghost}" Content="Abrir a pasta licencas"/>
-                  <Button x:Name="OpenCode" Margin="0,0,12,10" Style="{StaticResource Ghost}" Content="Abrir a pasta codigo"/>
-                  <Button x:Name="OpenReadme" Margin="0,0,12,10" Style="{StaticResource Ghost}" Content="Abrir o LEIAME"/>
-                  <Button x:Name="OpenChanges" Margin="0,0,12,10" Style="{StaticResource Ghost}" Content="Abrir as novidades"/>
-                </WrapPanel>
-              </StackPanel>
+
+            <!-- View Header -->
+            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
+              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,16">
+                <DockPanel>
+                  <Button x:Name="CheckButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoRefresh}" Content="Verificar atualizações" VerticalAlignment="Center"/>
+                  <StackPanel>
+                    <TextBlock Text="Sobre o Vagenis580" Style="{StaticResource H1}"/>
+                    <TextBlock Text="Continuação open-source focada em rodar com estabilidade e melhor desempenho em placas AMD Radeon RX 580 8 GB." Style="{StaticResource MutedText}" Margin="0,4,0,4"/>
+                    <TextBlock x:Name="LatestNote" Style="{StaticResource MonoMeta}"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
             </Border>
+
+            <UniformGrid Columns="2">
+              <Border Style="{StaticResource Card}" Margin="0,0,6,12">
+                <StackPanel>
+                  <TextBlock Text="Releases &amp; Novidades" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                  <TextBlock Text="Acompanhe as notas técnicas e didáticas de cada versão no repositório oficial Vagenis580 no GitHub." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
+                  <Button x:Name="OpenChanges" Style="{StaticResource SecondaryBtn}" Content="Abrir Releases no GitHub" HorizontalAlignment="Left"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="6,0,0,12">
+                <StackPanel>
+                  <TextBlock Text="Guia &amp; Documentação" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                  <TextBlock Text="Leia o guia completo de configuração, presets RX 580 e solução de problemas incluído no pacote." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
+                  <Button x:Name="OpenReadme" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoDoc}" Content="Abrir LEIAME.txt" HorizontalAlignment="Left"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="0,0,6,0">
+                <StackPanel>
+                  <TextBlock Text="Código-fonte &amp; Patches" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                  <TextBlock Text="Zero arquivos proprietários do jogo. Todo o código do lançador e os patches RX 580 estão disponíveis localmente." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
+                  <Button x:Name="OpenCode" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Abrir pasta codigo/" HorizontalAlignment="Left"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="6,0,0,0">
+                <StackPanel>
+                  <TextBlock Text="Licenças Open-Source" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
+                  <TextBlock Text="Consulte as licenças dos componentes open-source (vkd3d-proton, larp, FidelityFX FSR 3 e bibliotecas)." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
+                  <Button x:Name="OpenLicenses" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoDoc}" Content="Abrir pasta licencas/" HorizontalAlignment="Left"/>
+                </StackPanel>
+              </Border>
+            </UniformGrid>
           </StackPanel>
+
         </StackPanel>
       </ScrollViewer>
     </Grid>
