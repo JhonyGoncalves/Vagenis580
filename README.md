@@ -26,15 +26,13 @@ A lista técnica está na [Fase K](#fase-k), e a explicação simples, na [Parte
 
 ## Qual preset usar
 
-| Preset | Imagem | OptiSIX | Para quem | FPS medido |
-|---|---|---|---|---|
-| **Sonho Lúcido** | 960x540, escala 33%, tudo no mínimo, FSR 2x | Ligado | Brincadeira: ver até onde dá para cortar | 13 a 20 (sem contar os quadros gerados) |
-| **Desempenho** | 1280x720, escala 50%, ruas quase vazias | Ligado | Quem quer mais FPS | Ainda não medido |
-| **Equilibrado** *(recomendado)* | 1360x768, escala 58%, mundo completo | Desligado | A maioria | 8 a 14 (com o Kerosene ligado) |
-| **Qualidade** | 1360x768, escala 77%, efeitos médios | Desligado | Quem prefere imagem | Ainda não medido |
-| **Ultra qualidade** | 1920x1080 sem escala, efeitos altos | Desligado | Capturas de tela | 4,5 a 6,6 |
-
-Medido em uma RX 580 2048SP 8 GB com 16 GB de RAM, em partidas curtas e cenas diferentes: use como referência, não como promessa. Com ajustes próprios em 1280x720 e os cortes do OptiSIX, três partidas medidas deram 14,4, 15,3 e 15,8 FPS (a `v1.1.0`, 14,3, em outra cena).
+| Preset | Imagem | OptiSIX | Para quem |
+|---|---|---|---|
+| **Sonho Lúcido** | 960x540, escala 33%, tudo no mínimo, FSR 2x | Ligado | Brincadeira: ver até onde dá para cortar |
+| **Desempenho** | 1280x720, escala 50%, ruas quase vazias | Ligado | Quem quer mais FPS |
+| **Equilibrado** *(recomendado)* | 1360x768, escala 58%, mundo completo | Desligado | A maioria |
+| **Qualidade** | 1360x768, escala 77%, efeitos médios | Desligado | Quem prefere imagem |
+| **Ultra qualidade** | 1920x1080 sem escala, efeitos altos | Desligado | Capturas de tela |
 
 **Baixar a resolução ajuda pouco.** O que pesa na RX 580 é a quantidade de objetos desenhados, por isso os presets leves cortam pessoas, trânsito e distância.
 

@@ -26,15 +26,13 @@ The technical list is in [Phase K](#phase-k); the plain explanation is in [Part 
 
 ## Which preset to use
 
-| Preset | Picture | OptiSIX | For | Measured FPS |
-|---|---|---|---|---|
-| **Lucid Dream** | 960x540, 33% scale, everything at the lowest, FSR 2x | On | A joke: how far the cuts can go | 13 to 20 (generated frames not counted) |
-| **Performance** | 1280x720, 50% scale, near-empty streets | On | More FPS | Not measured yet |
-| **Balanced** *(recommended)* | 1360x768, 58% scale, the full world | Off | Most people | 8 to 14 (with Kerosene on) |
-| **Quality** | 1360x768, 77% scale, medium effects | Off | Picture first | Not measured yet |
-| **Ultra quality** | 1920x1080 unscaled, high effects | Off | Screenshots | 4.5 to 6.6 |
-
-Measured on an RX 580 2048SP 8 GB with 16 GB of RAM, in short sessions and different scenes: a reference, not a promise. With custom settings at 1280x720 and the OptiSIX cuts, three measured sessions gave 14.4, 15.3 and 15.8 FPS (`v1.1.0` gave 14.3, in another scene).
+| Preset | Picture | OptiSIX | For |
+|---|---|---|---|
+| **Lucid Dream** | 960x540, 33% scale, everything at the lowest, FSR 2x | On | A joke: how far the cuts can go |
+| **Performance** | 1280x720, 50% scale, near-empty streets | On | More FPS |
+| **Balanced** *(recommended)* | 1360x768, 58% scale, the full world | Off | Most people |
+| **Quality** | 1360x768, 77% scale, medium effects | Off | Picture first |
+| **Ultra quality** | 1920x1080 unscaled, high effects | Off | Screenshots |
 
 **Lowering the resolution helps little.** What weighs on the RX 580 is the number of objects drawn, which is why the light presets cut people, traffic and distance.
 
