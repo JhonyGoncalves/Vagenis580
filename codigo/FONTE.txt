@@ -61,7 +61,7 @@ originais. Com eles dá para compilar de novo cada parte do pacote.
 
 
 5. Versões e atualizações
-   version.txt (na raiz do pacote) diz a versão, como 1.1.0. O lançador
+   version.txt (na raiz do pacote) diz a versão, como 2.0.0. O lançador
    compara esse número com a release mais recente de
    https://github.com/JhonyGoncalves/Vagenis580 e oferece a atualização
    quando a de lá tem número maior. Para uma versão nova ser achada:
@@ -74,5 +74,5 @@ originais. Com eles dá para compilar de novo cada parte do pacote.
    O lançador confere o SHA-256 que o GitHub mostra para o arquivo.
 
 
-O resto de bin\ (fsr\, D3D12\ e as DLLs do Visual C++) vem sem mudanças do
+O resto de bin\ (fsr\, D3D12\ e as DLLs do Visual C++; dittosr\ é o DittoSR 0.7.1) vem sem mudanças do
 pacote oficial do larp v1.2.4.

@@ -3,6 +3,18 @@
 What changed in each version, newest first. The launcher shows the new
 version's part right after an update.
 
+== 2.0.0 (Vagenis580 — New launcher, presets, saves, mods and picture fixes) ==
+- New launcher: a compact window with the tabs Main, Graphics, OptiSIX, Mods and System, in Portuguese and English.
+- Five presets: Lucid Dream, Performance, Balanced (recommended), Quality and Ultra quality. A second click undoes it.
+- Start where you like: six ready-made saves (end of the prologue, 34%, 37%, 46%, 65% and 100%), the start of the game, your own game or an imported save. Every swap makes a copy first.
+- .asi, .dll and .zip mods from the launcher. ViceHook and Kerosene no longer bring the game down on start; Kerosene's menu is on F4.
+- Optional OptiSIX: a main switch and 15 separate cuts.
+- Picture: DittoSR, FSR or no upscaler, resolutions from 960x540 to 4K and no FPS limit (up to 240).
+- Fixed: yellow screen after the map, broken map and minimap, blue specks on outlines at night and bad pixels in reflections.
+- Memory copies have a queue of their own: about 4.5 ms less a frame. If the card stops, the launcher goes back to the old queue by itself.
+- Vehicles at the game's normal detail and damage, and global illumination at medium to reduce flicker.
+- Still open: the card may stop now and then (device removed), and flat surfaces may flicker in some places.
+
 == 1.1.0 (Vagenis580 — Deferred Heapfeed Coalescing, 128-bit Mesh Stores, Fat LTO & Clean Visuals) ==
 - Deferred `heapfeed` copy coalescing (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):
   - `written()` records `[from, to)` ranges without locking `Staging::cut` or copying under the mutex; at send (`drain_for_send`), contiguous/near ranges (gap <= 4096 B, never crossing `cards_own`) are merged into <= 4 MB sequential blocks.

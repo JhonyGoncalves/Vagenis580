@@ -1,1086 +1,658 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Vagenis580 — Launcher Polaris RX 580" Width="1120" Height="740" MinWidth="1020" MinHeight="660"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
-        Background="#0B0D11" Foreground="#F2F4F8" FontFamily="Segoe UI Variable, Segoe UI" FontSize="13"
-        UseLayoutRounding="True" SnapsToDevicePixels="True"
-        BorderBrush="#242A36" BorderThickness="1">
-  <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="36" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
-  </WindowChrome.WindowChrome>
-
-  <Window.Resources>
-    <!-- Vagenis580 Tactical Utility Palette (Stitch Design System) -->
-    <SolidColorBrush x:Key="Surface" Color="#0B0D11"/>
-    <SolidColorBrush x:Key="SurfaceLow" Color="#101319"/>
-    <SolidColorBrush x:Key="SurfaceCard" Color="#141820"/>
-    <SolidColorBrush x:Key="SurfaceHigh" Color="#1B202B"/>
-    <SolidColorBrush x:Key="SurfaceHighest" Color="#232A38"/>
-    <SolidColorBrush x:Key="Outline" Color="#242A36"/>
-    <SolidColorBrush x:Key="OutlineSubtle" Color="#1C212B"/>
-    <SolidColorBrush x:Key="Ink" Color="#F2F4F8"/>
-    <SolidColorBrush x:Key="Muted" Color="#8A94A6"/>
-    <SolidColorBrush x:Key="Crimson" Color="#E53935"/>
-    <SolidColorBrush x:Key="CrimsonBright" Color="#FF4D4F"/>
-    <SolidColorBrush x:Key="Primary" Color="#D32F2F"/>
-    <SolidColorBrush x:Key="PrimaryContainer" Color="#331416"/>
-    <SolidColorBrush x:Key="OnPrimaryContainer" Color="#FFDAD6"/>
-    <SolidColorBrush x:Key="Success" Color="#22C55E"/>
-    <SolidColorBrush x:Key="SuccessContainer" Color="#0E291A"/>
-    <SolidColorBrush x:Key="OnSuccessContainer" Color="#86EFAC"/>
-    <SolidColorBrush x:Key="Warning" Color="#F59E0B"/>
-    <SolidColorBrush x:Key="WarningContainer" Color="#2C1F0A"/>
-    <SolidColorBrush x:Key="OnWarningContainer" Color="#FCD34D"/>
-
-    <!-- Dynamic brush keys referenced by Launcher.cs -->
-    <SolidColorBrush x:Key="Accent" Color="#22C55E"/>
-    <SolidColorBrush x:Key="Accent2" Color="#F59E0B"/>
-    <SolidColorBrush x:Key="Error" Color="#FF4D4F"/>
-
-    <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI Semibold, Segoe UI</FontFamily>
-    <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
-    <FontFamily x:Key="Glyphs">Segoe MDL2 Assets</FontFamily>
-
-    <!-- Vector Icons (24x24 grid) -->
-    <StreamGeometry x:Key="IcoPlay">M7.5,5.2 C7.5,4.4 8.4,3.9 9.1,4.3 L19.2,10.6 C19.9,11 19.9,12 19.2,12.4 L9.1,18.7 C8.4,19.1 7.5,18.6 7.5,17.8 Z</StreamGeometry>
-    <StreamGeometry x:Key="IcoTune">M4,7 H13 M17,7 H20 M4,17 H7 M11,17 H20 M13,7 A2,2 0 1 0 17,7 A2,2 0 1 0 13,7 M7,17 A2,2 0 1 0 11,17 A2,2 0 1 0 7,17</StreamGeometry>
-    <StreamGeometry x:Key="IcoChip">M7,7 H17 V17 H7 Z M9,3 V7 M15,3 V7 M9,17 V21 M15,17 V21 M3,9 H7 M3,15 H7 M17,9 H21 M17,15 H21</StreamGeometry>
-    <StreamGeometry x:Key="IcoTerminal">M4,6 H20 V18 H4 Z M7.5,10 L10.5,12.5 L7.5,15 M12.5,15 H16.5</StreamGeometry>
-    <StreamGeometry x:Key="IcoDoc">M7,3 H14 L19,8 V19 A2,2 0 0 1 17,21 H7 A2,2 0 0 1 5,19 V5 A2,2 0 0 1 7,3 Z M14,3 V8 H19 M9,13 H15 M9,17 H13</StreamGeometry>
-    <StreamGeometry x:Key="IcoFolder">M3,7 A2,2 0 0 1 5,5 H9.2 L11.4,7.5 H19 A2,2 0 0 1 21,9.5 V17 A2,2 0 0 1 19,19 H5 A2,2 0 0 1 3,17 Z</StreamGeometry>
-    <StreamGeometry x:Key="IcoRefresh">M20,12 A8,8 0 1 1 17.66,6.34 M20,3 V8 H15</StreamGeometry>
-    <StreamGeometry x:Key="IcoDownload">M12,4 V15 M7,10.5 L12,15.5 L17,10.5 M5,19.5 H19</StreamGeometry>
-    <StreamGeometry x:Key="IcoAlert">M10.3,4.6 C11.1,3.3 12.9,3.3 13.7,4.6 L21,17.2 C21.8,18.5 20.8,20 19.3,20 H4.7 C3.2,20 2.2,18.5 3,17.2 Z M12,9.5 V13.3 M12,16.5 V16.6</StreamGeometry>
-
-    <!-- Hero Radial Crimson Glow Brush -->
-    <RadialGradientBrush x:Key="HeroGlow" Center="0.88,0.5" GradientOrigin="0.88,0.5" RadiusX="0.58" RadiusY="1.1">
-      <GradientStop Color="#29E53935" Offset="0"/>
-      <GradientStop Color="#00141820" Offset="1"/>
-    </RadialGradientBrush>
-
-    <!-- Typography Styles -->
-    <Style x:Key="H1" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource Display}"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="21"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-    </Style>
-    <Style x:Key="SectionTitle" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource Display}"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="14"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-    </Style>
-    <Style x:Key="Body" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="TextWrapping" Value="Wrap"/>
-      <Setter Property="LineHeight" Value="19"/>
-    </Style>
-    <Style x:Key="MutedText" TargetType="TextBlock" BasedOn="{StaticResource Body}">
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="LineHeight" Value="17"/>
-    </Style>
-    <Style x:Key="MonoMeta" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
-      <Setter Property="FontSize" Value="11"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-    </Style>
-    <Style x:Key="Card" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource SurfaceCard}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="16"/>
-    </Style>
-
-    <!-- Window Caption Icon Buttons -->
-    <Style x:Key="CaptionBtn" TargetType="Button">
-      <Setter Property="Width" Value="28"/>
-      <Setter Property="Height" Value="28"/>
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="FontFamily" Value="{StaticResource Glyphs}"/>
-      <Setter Property="FontSize" Value="10"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHigh}"/>
-                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="CloseCaptionBtn" TargetType="Button" BasedOn="{StaticResource CaptionBtn}">
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Primary}"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Sidebar Navigation RadioButton (Stitch Nav Item) -->
-    <Style x:Key="NavItem" TargetType="RadioButton">
-      <Setter Property="GroupName" Value="Nav"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderBrush" Value="Transparent"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Margin" Value="0,0,0,4"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,9">
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Path x:Name="Icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                      Width="16" Height="16" Stretch="Uniform"
-                      Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"
-                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                      Margin="0,0,10,0"/>
-                <ContentPresenter VerticalAlignment="Center"/>
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHigh}"/>
-                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimaryContainer}"/>
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Crimson}"/>
-                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-                <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource CrimsonBright}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Primary Radeon Crimson Play CTA Button -->
-    <Style x:Key="PrimaryBtn" TargetType="Button">
-      <Setter Property="Background" Value="{StaticResource Primary}"/>
-      <Setter Property="Foreground" Value="#FFFFFF"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="FontSize" Value="13.5"/>
-      <Setter Property="Padding" Value="26,11"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <Border.Effect>
-                <DropShadowEffect Color="#E53935" BlurRadius="20" ShadowDepth="0" Opacity="0.38"/>
-              </Border.Effect>
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Path x:Name="Icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                      Width="15" Height="15" Stretch="Uniform"
-                      Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.2"
-                      Margin="0,0,8,0"/>
-                <ContentPresenter VerticalAlignment="Center"/>
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="Tag" Value="{x:Null}">
-                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource CrimsonBright}"/>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="#B71C1C"/>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Secondary Elevated Button -->
-    <Style x:Key="SecondaryBtn" TargetType="Button">
-      <Setter Property="Background" Value="{StaticResource SurfaceHigh}"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Padding" Value="14,9"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Path x:Name="Icon" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                      Width="14" Height="14" Stretch="Uniform"
-                      Stroke="{StaticResource Muted}" StrokeThickness="1.8"
-                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                      Margin="0,0,7,0"/>
-                <ContentPresenter VerticalAlignment="Center"/>
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="Tag" Value="{x:Null}">
-                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHighest}"/>
-                <Setter TargetName="Icon" Property="Stroke" Value="{StaticResource Ink}"/>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Ghost / Subtle Button -->
-    <Style x:Key="GhostBtn" TargetType="Button" BasedOn="{StaticResource SecondaryBtn}">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="Padding" Value="11,7"/>
-      <Setter Property="FontSize" Value="12"/>
-    </Style>
-
-    <!-- Preset Interactive Card Button (3-column Stitch cards) -->
-    <Style x:Key="PresetCardBtn" TargetType="Button">
-      <Setter Property="Background" Value="{StaticResource SurfaceCard}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="14,13">
-              <ContentPresenter/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHigh}"/>
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Crimson}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="PresetCardRecommended" TargetType="Button" BasedOn="{StaticResource PresetCardBtn}">
-      <Setter Property="Background" Value="{StaticResource PrimaryContainer}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Crimson}"/>
-    </Style>
-
-    <!-- Segmented Pill RadioButton (Stitch Monospace Control) -->
-    <Style x:Key="SegTrack" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource SurfaceLow}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="7"/>
-      <Setter Property="Padding" Value="2"/>
-    </Style>
-    <Style x:Key="Seg" TargetType="RadioButton">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
-      <Setter Property="FontSize" Value="11"/>
-      <Setter Property="FontWeight" Value="Medium"/>
-      <Setter Property="Padding" Value="9,5"/>
-      <Setter Property="Margin" Value="1,0"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Primary}"/>
-                <Setter Property="Foreground" Value="#FFFFFF"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Compact PT/EN Language Pill -->
-    <Style x:Key="LangPill" TargetType="RadioButton">
-      <Setter Property="GroupName" Value="Language"/>
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-      <Setter Property="FontSize" Value="10.5"/>
-      <Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="Padding" Value="8,3"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceHighest}"/>
-                <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Dark Input TextBox -->
-    <Style x:Key="DarkBox" TargetType="TextBox">
-      <Setter Property="Background" Value="{StaticResource Surface}"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Padding" Value="10,6"/>
-      <Setter Property="CaretBrush" Value="{StaticResource CrimsonBright}"/>
-    </Style>
-
-    <!-- Thin Dark Scrollbar -->
-    <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="7"/>
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ScrollBar">
-            <Track x:Name="PART_Track" IsDirectionReversed="True">
-              <Track.Thumb>
-                <Thumb>
-                  <Thumb.Template>
-                    <ControlTemplate TargetType="Thumb">
-                      <Border Background="#242A36" CornerRadius="3.5" Margin="1,2"/>
-                    </ControlTemplate>
-                  </Thumb.Template>
-                </Thumb>
-              </Track.Thumb>
-            </Track>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-  </Window.Resources>
-
-  <Grid>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="36"/>
-      <RowDefinition Height="*"/>
-    </Grid.RowDefinitions>
-
-    <!-- Custom 36px Borderless Title Bar -->
-    <Border Grid.Row="0" Background="{StaticResource SurfaceLow}" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Padding="14,0,6,0">
-      <DockPanel LastChildFill="True">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="MinButton" Style="{StaticResource CaptionBtn}" Content="&#xE921;" ToolTip="Minimizar janela"/>
-          <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionBtn}" Content="&#xE8BB;" ToolTip="Fechar janela"/>
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Ellipse Width="7" Height="7" Fill="{StaticResource Crimson}" Margin="0,0,8,0"/>
-          <Image x:Name="TitleIcon" Width="15" Height="15" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-          <TextBlock Text="Vagenis580 — Launcher Polaris RX 580" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-        </StackPanel>
-      </DockPanel>
-    </Border>
-
-    <!-- 2-Column Desktop Workspace -->
-    <Grid Grid.Row="1">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="224"/>
-        <ColumnDefinition Width="*"/>
-      </Grid.ColumnDefinitions>
-
-      <!-- Left Navigation Rail (224px) -->
-      <Border Grid.Column="0" Background="{StaticResource SurfaceLow}" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,1,0" Padding="16">
-        <DockPanel LastChildFill="True">
-
-          <!-- Bottom Pinned Hardware Status Card -->
-          <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Padding="12">
-            <StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Success}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <TextBlock x:Name="StatusText" Text="Pronto para jogar" FontSize="11.5" Foreground="{StaticResource Ink}" TextWrapping="Wrap" MaxWidth="150"/>
-              </StackPanel>
-
-              <Border Background="{StaticResource WarningContainer}" BorderBrush="{StaticResource Warning}" BorderThickness="1" CornerRadius="5" Padding="8,4" Margin="0,0,0,10">
-                <TextBlock Text="AMD RX 580 · 8 GB VRAM" FontFamily="{StaticResource Mono}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource OnWarningContainer}" HorizontalAlignment="Center"/>
-              </Border>
-
-              <Border BorderBrush="{StaticResource OutlineSubtle}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
-                <DockPanel>
-                  <Border DockPanel.Dock="Left" Background="{StaticResource SurfaceHigh}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="5" Padding="2">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="LangPt" Style="{StaticResource LangPill}" Content="PT"/>
-                      <RadioButton x:Name="LangEn" Style="{StaticResource LangPill}" Content="EN"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock x:Name="SideVersion" Text="Polaris · W64" FontFamily="{StaticResource Mono}" FontSize="10" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </DockPanel>
-              </Border>
-            </StackPanel>
-          </Border>
-
-          <!-- Top Brand + Navigation -->
-          <StackPanel>
-            <!-- Brand Block -->
-            <StackPanel Margin="0,0,0,22">
-              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                <Border Width="34" Height="34" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="8" Margin="0,0,10,0">
-                  <Grid>
-                    <Image x:Name="SideLogo" Width="22" Height="22" RenderOptions.BitmapScalingMode="HighQuality"/>
-                  </Grid>
-                </Border>
-                <StackPanel VerticalAlignment="Center">
-                  <TextBlock Text="Vagenis580" FontFamily="{StaticResource Display}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource Ink}"/>
-                  <TextBlock Text="Edição RX 580 8 GB" FontSize="10.5" Foreground="{StaticResource Muted}"/>
-                </StackPanel>
-              </StackPanel>
-
-              <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Padding="9,3" HorizontalAlignment="Left">
-                <TextBlock x:Name="VersionChip" Text="v1.1.0 · RX 580" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource Muted}"/>
-              </Border>
-            </StackPanel>
-
-            <!-- Primary Navigation (4 Tabs) -->
-            <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" Tag="{StaticResource IcoTune}" Content="Início &amp; Presets" IsChecked="True"/>
-            <RadioButton x:Name="NavOptions" Style="{StaticResource NavItem}" Tag="{StaticResource IcoChip}" Content="Avançado &amp; Polaris"/>
-            <RadioButton x:Name="NavReport" Style="{StaticResource NavItem}" Tag="{StaticResource IcoTerminal}" Content="Logs &amp; Diagnóstico"/>
-            <RadioButton x:Name="NavLicenses" Style="{StaticResource NavItem}" Tag="{StaticResource IcoDoc}" Content="Sobre &amp; Código"/>
-          </StackPanel>
-        </DockPanel>
-      </Border>
-
-      <!-- Main Content Scrollable Canvas -->
-      <ScrollViewer x:Name="Scroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{StaticResource Surface}">
-        <StackPanel Margin="24,20,24,24">
-
-          <!-- Dynamic Update Banner -->
-          <Border x:Name="UpdateCard" Visibility="Collapsed" Background="{StaticResource PrimaryContainer}" BorderBrush="{StaticResource Crimson}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
-            <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="UpdateNotes" Style="{StaticResource GhostBtn}" Content="Ver novidades" Margin="0,0,8,0"/>
-                <Button x:Name="UpdateButton" Style="{StaticResource PrimaryBtn}" Tag="{StaticResource IcoDownload}" Content="Atualizar agora" Padding="14,8"/>
-              </StackPanel>
-              <StackPanel Margin="0,0,14,0">
-                <TextBlock x:Name="UpdateTitle" Text="Nova versão disponível" FontWeight="Bold" FontSize="13.5" Foreground="{StaticResource Ink}"/>
-                <TextBlock x:Name="UpdateText" Style="{StaticResource MutedText}" Foreground="{StaticResource OnPrimaryContainer}" Margin="0,2,0,0"/>
-              </StackPanel>
-            </DockPanel>
-          </Border>
-
-          <!-- Dynamic Status / Error Banner -->
-          <Border x:Name="Banner" Visibility="Collapsed" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Warning}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
-            <StackPanel>
-              <TextBlock x:Name="BannerTitle" FontWeight="Bold" FontSize="13.5" Foreground="{StaticResource Ink}"/>
-              <TextBlock x:Name="BannerText" Style="{StaticResource MutedText}" Margin="0,4,0,0"/>
-              <StackPanel x:Name="BannerButtons" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
-                <Button x:Name="BannerZip" Style="{StaticResource SecondaryBtn}" Content="Gerar ZIP de logs" Margin="0,0,8,0"/>
-                <Button x:Name="BannerLogs" Style="{StaticResource GhostBtn}" Content="Abrir pasta logs/"/>
-              </StackPanel>
-            </StackPanel>
-          </Border>
-
-          <!-- ======================================================== -->
-          <!-- PAGE 1: INÍCIO & PRESETS                                 -->
-          <!-- ======================================================== -->
-          <StackPanel x:Name="PageHome" Visibility="Visible">
-
-            <!-- Hero Banner with Crimson Ambient Radial Glow -->
-            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
-              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,18">
-                <DockPanel>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                    <Button x:Name="ChangeFolderButton" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Pasta do jogo" Margin="0,0,10,0"/>
-                    <Button x:Name="PlayButton" Style="{StaticResource PrimaryBtn}" Tag="{StaticResource IcoPlay}" Content="JOGAR"/>
-                  </StackPanel>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Perfil Otimizado para RX 580 8 GB" Style="{StaticResource H1}"/>
-                    <TextBlock Text="Escolha um perfil rápido de 1 clique ou ajuste resolução, FSR, LOD, grama e tráfego para máxima fluidez." Style="{StaticResource MutedText}" Margin="0,4,0,6"/>
-                    <TextBlock x:Name="FolderText" Text="Nenhuma pasta selecionada" FontFamily="{StaticResource Mono}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </Border>
-
-            <!-- First-Run Guide Card (hidden automatically once game folder is set) -->
-            <Border x:Name="FirstRunCard" Visibility="Collapsed" Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
-              <StackPanel>
-                <TextBlock Text="Primeira vez no Vagenis580?" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource Ink}"/>
-                <TextBlock Text="1. Clique em 'Pasta do jogo' e aponte para a pasta legalmente instalada do jogo.  2. Escolha um preset RX 580 abaixo.  3. Clique em JOGAR." Style="{StaticResource MutedText}" Margin="0,3,0,0"/>
-              </StackPanel>
-            </Border>
-
-            <!-- Section 1: Perfis Rápidos (1 Clique) -->
-            <DockPanel Margin="0,0,0,8">
-              <TextBlock DockPanel.Dock="Right" Text="Polaris 20 · GCN 4.0 · DX12" Style="{StaticResource MonoMeta}" VerticalAlignment="Center"/>
-              <TextBlock Text="Perfis Rápidos (1 Clique)" Style="{StaticResource SectionTitle}"/>
-            </DockPanel>
-
-            <UniformGrid Columns="3" Margin="0,0,0,16">
-              <!-- Card 1: Ultra Leve 720p -->
-              <Button x:Name="PresetUltraLow" Style="{StaticResource PresetCardBtn}" Margin="0,0,8,0">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceHighest}" CornerRadius="9" Padding="8,2">
-                      <TextBlock Text="MÁX. FPS" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Muted}"/>
-                    </Border>
-                    <Ellipse Width="10" Height="10" Stroke="{StaticResource Muted}" StrokeThickness="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                  </DockPanel>
-                  <TextBlock Text="Ultra Leve 720p" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
-                  <TextBlock Text="1280×720 · FSR Ultra Perf · LOD 0.25 · Grama 0.25" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-                </StackPanel>
-              </Button>
-
-              <!-- Card 2: RX 580 Equilibrado 936p (Recommended) -->
-              <Button x:Name="PresetBalanced" Style="{StaticResource PresetCardRecommended}" Margin="4,0,4,0">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <Border DockPanel.Dock="Right" Background="{StaticResource Primary}" CornerRadius="9" Padding="8,2">
-                      <TextBlock Text="RECOMENDADO" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF"/>
-                    </Border>
-                    <Grid Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Center">
-                      <Ellipse Fill="{StaticResource Crimson}"/>
-                      <Ellipse Width="5" Height="5" Fill="#FFFFFF"/>
-                    </Grid>
-                  </DockPanel>
-                  <TextBlock Text="RX 580 Equilibrado 936p" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
-                  <TextBlock Text="1664×936 · FSR Perf · LOD 0.50 · Grama 0.25" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource OnPrimaryContainer}" TextWrapping="Wrap"/>
-                </StackPanel>
-              </Button>
-
-              <!-- Card 3: Mais Nítido 1080p -->
-              <Button x:Name="PresetQuality" Style="{StaticResource PresetCardBtn}" Margin="8,0,0,0">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceHighest}" CornerRadius="9" Padding="8,2">
-                      <TextBlock Text="FIDELIDADE" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Muted}"/>
-                    </Border>
-                    <Ellipse Width="10" Height="10" Stroke="{StaticResource Muted}" StrokeThickness="1.5" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                  </DockPanel>
-                  <TextBlock Text="Mais Nítido 1080p" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Ink}" Margin="0,0,0,4"/>
-                  <TextBlock Text="1920×1080 · FSR Equil. · LOD 0.75 · Grama 0.50" FontFamily="{StaticResource Mono}" FontSize="10.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-                </StackPanel>
-              </Button>
-            </UniformGrid>
-
-            <!-- Section 2: Ajuste Fino de Desempenho (2-Column Stitch Segmented Pills) -->
-            <DockPanel Margin="0,0,0,8">
-              <TextBlock DockPanel.Dock="Right" Text="Salvo automaticamente em settings.ini e options.ini" Style="{StaticResource MonoMeta}" VerticalAlignment="Center"/>
-              <TextBlock Text="Ajuste Fino de Desempenho" Style="{StaticResource SectionTitle}"/>
-            </DockPanel>
-
-            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="24"/>
-                  <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="10"/>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="10"/>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="10"/>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="12"/>
-                  <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <!-- Row 1 Left: Resolução -->
-                <DockPanel Grid.Row="0" Grid.Column="0">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptResDefault" GroupName="Res" Style="{StaticResource Seg}" Content="Padrão"/>
-                      <RadioButton x:Name="OptRes720" GroupName="Res" Style="{StaticResource Seg}" Content="720p"/>
-                      <RadioButton x:Name="OptRes936" GroupName="Res" Style="{StaticResource Seg}" Content="936p"/>
-                      <RadioButton x:Name="OptRes1080" GroupName="Res" Style="{StaticResource Seg}" Content="1080p"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Resolução" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 1 Right: Upscaler (FSR) -->
-                <DockPanel Grid.Row="0" Grid.Column="2">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptFsrUltraPerf" GroupName="Fsr" Style="{StaticResource Seg}" Content="Ultra"/>
-                      <RadioButton x:Name="OptFsrPerf" GroupName="Fsr" Style="{StaticResource Seg}" Content="Perf"/>
-                      <RadioButton x:Name="OptFsrBal" GroupName="Fsr" Style="{StaticResource Seg}" Content="Equil."/>
-                      <RadioButton x:Name="OptFsrQual" GroupName="Fsr" Style="{StaticResource Seg}" Content="Qual."/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Upscaler (FSR)" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 2 Left: Distância LOD -->
-                <DockPanel Grid.Row="2" Grid.Column="0">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptLod025" GroupName="Lod" Style="{StaticResource Seg}" Content="0.25"/>
-                      <RadioButton x:Name="OptLod050" GroupName="Lod" Style="{StaticResource Seg}" Content="0.50"/>
-                      <RadioButton x:Name="OptLod075" GroupName="Lod" Style="{StaticResource Seg}" Content="0.75"/>
-                      <RadioButton x:Name="OptLod100" GroupName="Lod" Style="{StaticResource Seg}" Content="1.0"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Distância LOD" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 2 Right: Culling Pequeno -->
-                <DockPanel Grid.Row="2" Grid.Column="2">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptCull4" GroupName="Cull" Style="{StaticResource Seg}" Content="4px"/>
-                      <RadioButton x:Name="OptCull2" GroupName="Cull" Style="{StaticResource Seg}" Content="2px"/>
-                      <RadioButton x:Name="OptCull1" GroupName="Cull" Style="{StaticResource Seg}" Content="1px"/>
-                      <RadioButton x:Name="OptCull0" GroupName="Cull" Style="{StaticResource Seg}" Content="Off"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Culling Pequeno" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 3 Left: Densidade da Grama -->
-                <DockPanel Grid.Row="4" Grid.Column="0">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptGrass025" GroupName="Grass" Style="{StaticResource Seg}" Content="0.25"/>
-                      <RadioButton x:Name="OptGrass050" GroupName="Grass" Style="{StaticResource Seg}" Content="0.50"/>
-                      <RadioButton x:Name="OptGrass075" GroupName="Grass" Style="{StaticResource Seg}" Content="0.75"/>
-                      <RadioButton x:Name="OptGrass100" GroupName="Grass" Style="{StaticResource Seg}" Content="1.0"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Densidade da Grama" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 3 Right: Distância Texturas -->
-                <DockPanel Grid.Row="4" Grid.Column="2">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptTexDist025" GroupName="TexDist" Style="{StaticResource Seg}" Content="0.25"/>
-                      <RadioButton x:Name="OptTexDist050" GroupName="TexDist" Style="{StaticResource Seg}" Content="0.50"/>
-                      <RadioButton x:Name="OptTexDist075" GroupName="TexDist" Style="{StaticResource Seg}" Content="0.75"/>
-                      <RadioButton x:Name="OptTexDist100" GroupName="TexDist" Style="{StaticResource Seg}" Content="1.0"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Distância Texturas" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 4 Left: Veículos HD / Tráfego -->
-                <DockPanel Grid.Row="6" Grid.Column="0">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptVeh0" GroupName="Veh" Style="{StaticResource Seg}" Content="0"/>
-                      <RadioButton x:Name="OptVeh1" GroupName="Veh" Style="{StaticResource Seg}" Content="1"/>
-                      <RadioButton x:Name="OptVeh2" GroupName="Veh" Style="{StaticResource Seg}" Content="2"/>
-                      <RadioButton x:Name="OptVeh4" GroupName="Veh" Style="{StaticResource Seg}" Content="4"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Veículos HD / Tráfego" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 4 Right: Teto de Texturas VRAM -->
-                <DockPanel Grid.Row="6" Grid.Column="2">
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptTexDim1024" GroupName="TexDim" Style="{StaticResource Seg}" Content="1024"/>
-                      <RadioButton x:Name="OptTexDim2048" GroupName="TexDim" Style="{StaticResource Seg}" Content="2048"/>
-                      <RadioButton x:Name="OptTexDimDefault" GroupName="TexDim" Style="{StaticResource Seg}" Content="Padrão"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="Teto Textura VRAM" VerticalAlignment="Center" FontWeight="Medium"/>
-                </DockPanel>
-
-                <!-- Row 5 Full-Width: Vagenis580 OptiMode (Skip Render Phases) -->
-                <Border Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3" BorderBrush="{StaticResource OutlineSubtle}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
-                  <DockPanel>
-                    <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                      <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="OptOptiOff" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Off" ToolTip="Todas as fases gráficas ativas (padrão)."/>
-                        <RadioButton x:Name="OptOptiTier1" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Tier 1" ToolTip="Desliga fases residuais (RT shadows, cabelo, espelhos, distorção de lente, ped damage e trail map) sem perda visual."/>
-                        <RadioButton x:Name="OptOptiTier2" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Tier 2" ToolTip="Tier 1 + desliga chuva/colisão de chuva e decalques (100% limpo, sem artefatos em folhas ou vidros)."/>
-                        <RadioButton x:Name="OptOptiTier3" GroupName="OptiMode" Style="{StaticResource Seg}" Content="Batata" ToolTip="Tier 2 + desliga a fase de grama do G-buffer (fases 100% limpas, sem artefatos de iluminação)."/>
-                      </StackPanel>
-                    </Border>
-                    <StackPanel VerticalAlignment="Center">
-                      <TextBlock Text="Modo Opti — Desligar Fases GPU (Experimental)" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
-                      <TextBlock Text="Pula efeitos pesados antes de gravar na RX 580 (estilo OptiSIX). Teste Tier 1 → Tier 2 → Batata." FontSize="11" Foreground="{StaticResource Muted}"/>
-                    </StackPanel>
-                  </DockPanel>
-                </Border>
-              </Grid>
-            </Border>
-
-            <!-- Section 3: Bottom Quick Controls Strip -->
-            <Border Style="{StaticResource Card}" Padding="14,11">
-              <DockPanel>
-                <Button x:Name="ResetGraphics" DockPanel.Dock="Right" Style="{StaticResource GhostBtn}" Tag="{StaticResource IcoRefresh}" Content="Restaurar Padrão RX 580"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                  <TextBlock Text="Perfil:" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                  <Border Style="{StaticResource SegTrack}" Margin="0,0,18,0">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="HomeSeriesS" GroupName="HomeConsole" Style="{StaticResource Seg}" Content="Series S"/>
-                      <RadioButton x:Name="HomeSeriesX" GroupName="HomeConsole" Style="{StaticResource Seg}" Content="Series X"/>
-                    </StackPanel>
-                  </Border>
-
-                  <TextBlock Text="Limite FPS:" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                  <Border Style="{StaticResource SegTrack}">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="HomeFps30" GroupName="HomeFps" Style="{StaticResource Seg}" Content="30"/>
-                      <RadioButton x:Name="HomeFps40" GroupName="HomeFps" Style="{StaticResource Seg}" Content="40"/>
-                      <RadioButton x:Name="HomeFps60" GroupName="HomeFps" Style="{StaticResource Seg}" Content="60"/>
-                    </StackPanel>
-                  </Border>
-                </StackPanel>
-              </DockPanel>
-            </Border>
-            <TextBlock x:Name="GraphicsNote" Style="{StaticResource MonoMeta}" Margin="4,6,0,0"/>
-          </StackPanel>
-
-          <!-- ======================================================== -->
-          <!-- PAGE 2: AVANÇADO & POLARIS                               -->
-          <!-- ======================================================== -->
-          <StackPanel x:Name="PageOptions" Visibility="Collapsed">
-
-            <!-- View Header -->
-            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
-              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,16">
-                <DockPanel>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="OptChangeFolder" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Alterar pasta" Margin="0,0,8,0"/>
-                    <Button x:Name="OpenSettings" Style="{StaticResource GhostBtn}" Tag="{StaticResource IcoDoc}" Content="Abrir settings.ini"/>
-                  </StackPanel>
-                  <StackPanel>
-                    <TextBlock Text="Avançado &amp; Polaris" Style="{StaticResource H1}"/>
-                    <TextBlock Text="Flags da arquitetura GCN 4.0 (Polaris 20), FSR 3 Frame Generation, barreiras e orçamento de VRAM 8 GB." Style="{StaticResource MutedText}" Margin="0,4,0,4"/>
-                    <TextBlock x:Name="OptFolderText" FontFamily="{StaticResource Mono}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </Border>
-
-            <DockPanel Margin="0,0,0,8">
-              <TextBlock DockPanel.Dock="Right" Text="2304 Stream Processors · 256-bit GDDR5" Style="{StaticResource MonoMeta}" VerticalAlignment="Center"/>
-              <TextBlock Text="Otimizações GCN 4.0 / Polaris" Style="{StaticResource SectionTitle}"/>
-            </DockPanel>
-
-            <!-- 2-Column Advanced Cards -->
-            <Grid Margin="0,0,0,14">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="12"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="12"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="12"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-
-              <!-- Card 1: FSR 3.1.6 Frame Generation -->
-              <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptFgOff" GroupName="Fg" Style="{StaticResource Seg}" Content="Off"/>
-                      <RadioButton x:Name="OptFgFsr" GroupName="Fg" Style="{StaticResource Seg}" Content="FSR 3"/>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="FSR 3.1.6 Frame Generation" FontWeight="SemiBold" FontSize="13.5"/>
-                    <TextBlock Text="Gera quadros extras via FSR 3 (experimental na RX 580)." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-
-              <!-- Card 2: Mesh Scratch Bank -->
-              <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource Card}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptMeshBank96" GroupName="MeshBank" Style="{StaticResource Seg}" Content="96 MB"/>
-                      <RadioButton x:Name="OptMeshBank128" GroupName="MeshBank" Style="{StaticResource Seg}" Content="128"/>
-                      <RadioButton x:Name="OptMeshBank192" GroupName="MeshBank" Style="{StaticResource Seg}" Content="192"/>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="Mesh Scratch Bank" FontWeight="SemiBold" FontSize="13.5"/>
-                    <TextBlock Text="Buffer de geometria emulada (96 MB ideal para 8 GB)." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-
-              <!-- Card 3: Barreiras de Mesh -->
-              <Border Grid.Row="2" Grid.Column="0" Style="{StaticResource Card}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptBarrierDefault" GroupName="Barrier" Style="{StaticResource Seg}" Content="Escopada"/>
-                      <RadioButton x:Name="OptBarrierFull" GroupName="Barrier" Style="{StaticResource Seg}" Content="Full"/>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="Barreiras de Mesh (Polaris)" FontWeight="SemiBold" FontSize="13.5"/>
-                    <TextBlock Text="Escopada reduz stalls de pipeline; Full só para depuração." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-
-              <!-- Card 4: Compute Wait Cap -->
-              <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptComputeCap50" GroupName="ComputeCap" Style="{StaticResource Seg}" Content="50 ms"/>
-                      <RadioButton x:Name="OptComputeCapOff" GroupName="ComputeCap" Style="{StaticResource Seg}" Content="Off"/>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="Teto de Espera Compute" FontWeight="SemiBold" FontSize="13.5"/>
-                    <TextBlock Text="Evita congelamento de fila assíncrona na RX 580." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-
-              <!-- Card 5: Perfil Console & Limite FPS -->
-              <Border Grid.Row="4" Grid.Column="0" Style="{StaticResource Card}">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,10">
-                    <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                      <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="OptSeriesS" GroupName="OptConsole" Style="{StaticResource Seg}" Content="Series S"/>
-                        <RadioButton x:Name="OptSeriesX" GroupName="OptConsole" Style="{StaticResource Seg}" Content="Series X"/>
-                      </StackPanel>
-                    </Border>
-                    <TextBlock Text="Perfil de Console" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
-                  </DockPanel>
-                  <DockPanel>
-                    <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}">
-                      <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="OptFps30" GroupName="OptFps" Style="{StaticResource Seg}" Content="30"/>
-                        <RadioButton x:Name="OptFps40" GroupName="OptFps" Style="{StaticResource Seg}" Content="40"/>
-                        <RadioButton x:Name="OptFps60" GroupName="OptFps" Style="{StaticResource Seg}" Content="60"/>
-                      </StackPanel>
-                    </Border>
-                    <TextBlock Text="Alvo de Quadros (FPS)" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
-                  </DockPanel>
-                </StackPanel>
-              </Border>
-
-              <!-- Card 6: Diagnóstico GPU Fault -->
-              <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource Card}">
-                <DockPanel>
-                  <Border DockPanel.Dock="Right" Style="{StaticResource SegTrack}" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                      <RadioButton x:Name="OptFaultOff" GroupName="Fault" Style="{StaticResource Seg}" Content="Off"/>
-                      <RadioButton x:Name="OptFaultOn" GroupName="Fault" Style="{StaticResource Seg}" Content="Ativo"/>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Margin="0,0,12,0">
-                    <TextBlock Text="Diagnóstico de GPU Fault" FontWeight="SemiBold" FontSize="13.5"/>
-                    <TextBlock Text="Ativa breadcrumbs extras se ocorrer device removed." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-
-              <!-- Card 7: Stream Budget VRAM -->
-              <Border Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource Card}">
-                <DockPanel>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBox x:Name="BudgetBox" Style="{StaticResource DarkBox}" Width="100" Margin="0,0,8,0"/>
-                    <Button x:Name="BudgetSave" Style="{StaticResource SecondaryBtn}" Content="Salvar MB"/>
-                  </StackPanel>
-                  <StackPanel Margin="0,0,14,0">
-                    <TextBlock Text="Orçamento de Streaming VRAM (MB)" FontWeight="SemiBold" FontSize="13.5"/>
-                    <TextBlock Text="Deixe em branco para usar o padrão seguro da RX 580 8 GB (recomendado: 2048 MB ou vazio)." Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
-                    <TextBlock x:Name="BudgetNote" Style="{StaticResource MonoMeta}" Margin="0,4,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </Grid>
-          </StackPanel>
-
-          <!-- ======================================================== -->
-          <!-- PAGE 3: LOGS & DIAGNÓSTICO                               -->
-          <!-- ======================================================== -->
-          <StackPanel x:Name="PageReport" Visibility="Collapsed">
-
-            <!-- View Header -->
-            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
-              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,16">
-                <DockPanel>
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="LogsButton" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Abrir logs/" Margin="0,0,8,0"/>
-                    <Button x:Name="ZipButton" Style="{StaticResource PrimaryBtn}" Tag="{StaticResource IcoDownload}" Content="Exportar ZIP de Logs" Padding="18,10"/>
-                  </StackPanel>
-                  <StackPanel>
-                    <TextBlock Text="Logs &amp; Diagnóstico" Style="{StaticResource H1}"/>
-                    <TextBlock Text="Verificação do ambiente Polaris, coleta rápida de logs (play.log, vkd3d.log) e lista de limitações conhecidas." Style="{StaticResource MutedText}" Margin="0,4,0,0"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </Border>
-
-            <!-- 3 System Verification Cards -->
-            <UniformGrid Columns="3" Margin="0,0,0,16">
-              <Border Style="{StaticResource Card}" Margin="0,0,8,0">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                      <Ellipse Width="6" Height="6" Fill="{StaticResource Success}" Margin="0,0,5,0"/>
-                      <TextBlock Text="Compatível" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Success}"/>
-                    </StackPanel>
-                    <TextBlock Text="GPU Alvo" FontSize="12" Foreground="{StaticResource Muted}"/>
-                  </DockPanel>
-                  <TextBlock Text="RX 580 · Polaris 20 · 8 GB" FontFamily="{StaticResource Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
-                </StackPanel>
-              </Border>
-
-              <Border Style="{StaticResource Card}" Margin="4,0,4,0">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                      <Ellipse Width="6" Height="6" Fill="{StaticResource Success}" Margin="0,0,5,0"/>
-                      <TextBlock Text="Ativo" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Success}"/>
-                    </StackPanel>
-                    <TextBlock Text="Camada Gráfica" FontSize="12" Foreground="{StaticResource Muted}"/>
-                  </DockPanel>
-                  <TextBlock Text="D3D12 · vkd3d-proton · Wave64" FontFamily="{StaticResource Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
-                </StackPanel>
-              </Border>
-
-              <Border Style="{StaticResource Card}" Margin="8,0,0,0">
-                <StackPanel>
-                  <DockPanel Margin="0,0,0,8">
-                    <Border DockPanel.Dock="Right" Background="{StaticResource WarningContainer}" CornerRadius="9" Padding="8,2">
-                      <TextBlock Text="ESTÁVEL" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource OnWarningContainer}"/>
-                    </Border>
-                    <TextBlock Text="Estabilidade" FontSize="12" Foreground="{StaticResource Muted}"/>
-                  </DockPanel>
-                  <TextBlock Text="Sync Sparse · Barreiras Escopadas" FontFamily="{StaticResource Mono}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}"/>
-                </StackPanel>
-              </Border>
-            </UniformGrid>
-
-            <TextBlock x:Name="ZipNote" Style="{StaticResource MonoMeta}" Margin="2,0,0,12"/>
-
-            <!-- Known Issues Card -->
-            <Border Style="{StaticResource Card}">
-              <StackPanel>
-                <DockPanel Margin="0,0,0,8">
-                  <Button x:Name="KnownToggle" DockPanel.Dock="Right" Style="{StaticResource GhostBtn}" Content="Ver todos os problemas conhecidos"/>
-                  <TextBlock Text="Limitações conhecidas na RX 580 8 GB" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                </DockPanel>
-                <TextBlock Text="A RX 580 não possui Mesh Shaders nem Ray Tracing por hardware; toda a geometria roda emulada via Compute + Vertex Shader." Style="{StaticResource MutedText}"/>
-                <StackPanel x:Name="KnownList" Visibility="Collapsed" Margin="0,12,0,0">
-                  <TextBlock Text="•  Primeira inicialização compila milhares de pipelines em disco — após o cache pronto, o carregamento fica muito mais rápido." Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
-                  <TextBlock Text="•  Resolução 1080p nativo com LOD alto pode saturar a largura de banda de 256 GB/s da GDDR5; use 720p ou 936p + FSR Perf." Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
-                  <TextBlock Text="•  Sombras dinâmicas distantes podem oscilar em cenas noturnas devido à ausência de DXR nativo na arquitetura Polaris." Style="{StaticResource MutedText}" Margin="0,0,0,6"/>
-                  <TextBlock Text="•  FSR 3 Frame Generation melhora a fluidez visual, mas exige base estável e pode adicionar latência em cenários abaixo de 15 FPS base." Style="{StaticResource MutedText}"/>
-                </StackPanel>
-              </StackPanel>
-            </Border>
-          </StackPanel>
-
-          <!-- ======================================================== -->
-          <!-- PAGE 4: SOBRE & CÓDIGO                                   -->
-          <!-- ======================================================== -->
-          <StackPanel x:Name="PageLicenses" Visibility="Collapsed">
-
-            <!-- View Header -->
-            <Border Background="{StaticResource SurfaceCard}" BorderBrush="{StaticResource Outline}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,16">
-              <Border Background="{StaticResource HeroGlow}" CornerRadius="9" Padding="20,16">
-                <DockPanel>
-                  <Button x:Name="CheckButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoRefresh}" Content="Verificar atualizações" VerticalAlignment="Center"/>
-                  <StackPanel>
-                    <TextBlock Text="Sobre o Vagenis580" Style="{StaticResource H1}"/>
-                    <TextBlock Text="Continuação open-source focada em rodar com estabilidade e melhor desempenho em placas AMD Radeon RX 580 8 GB." Style="{StaticResource MutedText}" Margin="0,4,0,4"/>
-                    <TextBlock x:Name="LatestNote" Style="{StaticResource MonoMeta}"/>
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </Border>
-
-            <UniformGrid Columns="2">
-              <Border Style="{StaticResource Card}" Margin="0,0,6,12">
-                <StackPanel>
-                  <TextBlock Text="Releases &amp; Novidades" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-                  <TextBlock Text="Acompanhe as notas técnicas e didáticas de cada versão no repositório oficial Vagenis580 no GitHub." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
-                  <Button x:Name="OpenChanges" Style="{StaticResource SecondaryBtn}" Content="Abrir Releases no GitHub" HorizontalAlignment="Left"/>
-                </StackPanel>
-              </Border>
-
-              <Border Style="{StaticResource Card}" Margin="6,0,0,12">
-                <StackPanel>
-                  <TextBlock Text="Guia &amp; Documentação" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-                  <TextBlock Text="Leia o guia completo de configuração, presets RX 580 e solução de problemas incluído no pacote." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
-                  <Button x:Name="OpenReadme" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoDoc}" Content="Abrir LEIAME.txt" HorizontalAlignment="Left"/>
-                </StackPanel>
-              </Border>
-
-              <Border Style="{StaticResource Card}" Margin="0,0,6,0">
-                <StackPanel>
-                  <TextBlock Text="Código-fonte &amp; Patches" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-                  <TextBlock Text="Zero arquivos proprietários do jogo. Todo o código do lançador e os patches RX 580 estão disponíveis localmente." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
-                  <Button x:Name="OpenCode" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoFolder}" Content="Abrir pasta codigo/" HorizontalAlignment="Left"/>
-                </StackPanel>
-              </Border>
-
-              <Border Style="{StaticResource Card}" Margin="6,0,0,0">
-                <StackPanel>
-                  <TextBlock Text="Licenças Open-Source" Style="{StaticResource SectionTitle}" Margin="0,0,0,4"/>
-                  <TextBlock Text="Consulte as licenças dos componentes open-source (vkd3d-proton, larp, FidelityFX FSR 3 e bibliotecas)." Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
-                  <Button x:Name="OpenLicenses" Style="{StaticResource SecondaryBtn}" Tag="{StaticResource IcoDoc}" Content="Abrir pasta licencas/" HorizontalAlignment="Left"/>
-                </StackPanel>
-              </Border>
-            </UniformGrid>
-          </StackPanel>
-
-        </StackPanel>
-      </ScrollViewer>
-    </Grid>
-  </Grid>
+        Title="Vagenis580" Width="780" Height="600" MinWidth="720" MinHeight="560"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanResize"
+        Background="#26262B" Foreground="#ECECF0" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" BorderBrush="#0E0E10" BorderThickness="1">
+<!-- A janela "Compacto". Os textos são em português; Launcher.cs os traduz. Cada ComboBox CmbX é ligada à
+     opção dela na tabela Choices de Launcher.cs, com o valor do options.ini no Tag de cada item. -->
+<WindowChrome.WindowChrome><WindowChrome CaptionHeight="29" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
+<Window.Resources>
+<SolidColorBrush x:Key="B0" Color="#1A1A1E"/><SolidColorBrush x:Key="B1" Color="#202024"/><SolidColorBrush x:Key="B2" Color="#26262B"/><SolidColorBrush x:Key="B3" Color="#313138"/>
+<SolidColorBrush x:Key="Line" Color="#43434C"/><SolidColorBrush x:Key="Ink" Color="#ECECF0"/><SolidColorBrush x:Key="Muted" Color="#A9A9B4"/><SolidColorBrush x:Key="Yellow" Color="#FFC933"/>
+<SolidColorBrush x:Key="Ok" Color="#7FCF8A"/><SolidColorBrush x:Key="Error" Color="#FF8A7A"/>
+<Style x:Key="Foco"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Stroke="#FFC933" StrokeThickness="2" Margin="-1"/></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key="Rotulo" TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,4,8,4"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+<Style x:Key="Valor" TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+<Style x:Key="Cab" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+<Style TargetType="ToolTip"><Setter Property="Background" Value="{StaticResource B0}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Padding" Value="8,5"/><Setter Property="MaxWidth" Value="340"/>
+<Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Setter.Value></Setter></Style>
+<Style TargetType="Button">
+<Setter Property="Background" Value="{StaticResource B3}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Padding" Value="12,4"/><Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/><Setter Property="VerticalAlignment" Value="Center"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="2" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+<ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#3D3D46"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#2A2A30"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key="Ir" TargetType="Button">
+<Setter Property="Foreground" Value="#26262B"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="15"/><Setter Property="FocusVisualStyle"><Setter.Value><Style><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Stroke="White" StrokeThickness="2" Margin="-3"/></ControlTemplate></Setter.Value></Setter></Style></Setter.Value></Setter>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="B" Background="#FFC933" CornerRadius="2" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+<ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#FFD75F"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#EAB520"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key="Titulo" TargetType="Button"><Setter Property="Width" Value="44"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/><Setter Property="IsTabStop" Value="False"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="B" Background="Transparent"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#3D3D46"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style x:Key="Aba" TargetType="RadioButton"><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="B" Background="Transparent" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0"><Grid><Rectangle x:Name="T" Height="2" VerticalAlignment="Top" Fill="#FFC933" Visibility="Collapsed"/><ContentPresenter Margin="16,7"/></Grid></Border>
+<ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource B3}"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource B2}"/><Setter TargetName="T" Property="Visibility" Value="Visible"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="CheckBox"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="VerticalAlignment" Value="Center"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox"><Grid Background="Transparent"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<Border x:Name="B" Width="14" Height="14" CornerRadius="2" BorderThickness="1" BorderBrush="#85858F" Background="{StaticResource B0}" VerticalAlignment="Center"><Path x:Name="M" Data="M2,5.5 L4.8,8.3 L10,2.6" Stroke="#26262B" StrokeThickness="2" Visibility="Collapsed"/></Border><ContentPresenter Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center"/></Grid>
+<ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="White"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="Background" Value="#FFC933"/><Setter TargetName="B" Property="BorderBrush" Value="#FFC933"/><Setter TargetName="M" Property="Visibility" Value="Visible"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="TextBox"><Setter Property="Background" Value="{StaticResource B0}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="CaretBrush" Value="#FFC933"/><Setter Property="SelectionBrush" Value="#FFC933"/><Setter Property="Padding" Value="5,0"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2" Padding="{TemplateBinding Padding}"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"/></Border>
+<ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#FFC933"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="GroupBox"><Setter Property="VerticalAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GroupBox"><Grid><Border Margin="0,9,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="11,12,11,9"><ContentPresenter/></Border><Border Background="{StaticResource B2}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,0" Padding="6,0"><ContentPresenter ContentSource="Header" TextElement.Foreground="{StaticResource Muted}"/></Border></Grid></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Border x:Name="B" Padding="9,4" Background="Transparent"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="#FFC933"/></Trigger><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource B3}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="ComboBox"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Height" Value="25"/><Setter Property="Margin" Value="0,3"/><Setter Property="MaxDropDownHeight" Value="260"/><Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox"><Grid><ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="B" Background="{StaticResource B0}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="2"><Path Data="M0,0 L4,4 L8,0" Stroke="#ECECF0" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Muted}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
+<ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" Margin="9,0,22,0" VerticalAlignment="Center"><ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></ContentPresenter.Resources></ContentPresenter>
+<Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False"><Border Background="{StaticResource B0}" BorderBrush="{StaticResource Muted}" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}"><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer></Border></Popup></Grid>
+<ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="ContextMenu"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu"><Border Background="{StaticResource B0}" BorderBrush="{StaticResource Muted}" BorderThickness="1" Padding="0,3"><StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/></Border></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="MenuItem"><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem"><Border x:Name="B" Background="Transparent" Padding="14,5,22,5"><ContentPresenter ContentSource="Header"/></Border><ControlTemplate.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource B3}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#85858F"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+<Style TargetType="ScrollBar"><Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border MinHeight="20" Background="#5B5B66" Margin="2" CornerRadius="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></ControlTemplate></Setter.Value></Setter></Style>
+</Window.Resources>
+<Grid>
+<Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition Height="54"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="58"/><RowDefinition Height="25"/></Grid.RowDefinitions>
+<DockPanel Background="{StaticResource B0}" LastChildFill="True">
+<Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource Titulo}" ToolTip="Fechar" VerticalAlignment="Stretch"><Path Data="M0,0 L10,10 M10,0 L0,10" Stroke="#A9A9B4"/></Button>
+<Button x:Name="MinButton" DockPanel.Dock="Right" Style="{StaticResource Titulo}" ToolTip="Minimizar" VerticalAlignment="Stretch"><Path Data="M0,5 L10,5" Stroke="#A9A9B4"/></Button>
+<TextBlock x:Name="CaptionText" Text="Vagenis580" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="10,0"/>
+</DockPanel>
+<Border Grid.Row="1" Background="{StaticResource B1}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"><DockPanel LastChildFill="False" Margin="14,0">
+<Grid AutomationProperties.Name="Vagenis 580"><TextBlock Text="Vagenis" FontFamily="Trebuchet MS" FontWeight="Bold" FontSize="24" Foreground="White" Margin="0,8,0,0"/><TextBlock Text="5 8 0" x:Name="Marca580" FontFamily="Trebuchet MS" FontWeight="Bold" FontSize="11.5" Foreground="#FFC933" Margin="42,32,0,0"/></Grid>
+<Button x:Name="LangButton" DockPanel.Dock="Right" Content="English" Margin="6,0,0,0"/><Button x:Name="TopZip" DockPanel.Dock="Right" Content="Gerar ZIP" Margin="6,0,0,0"/><Button x:Name="ChangeFolderButton" DockPanel.Dock="Right" Content="Pasta do jogo"/>
+</DockPanel></Border>
+<Border Grid.Row="2" Background="{StaticResource B1}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"><StackPanel Orientation="Horizontal">
+<RadioButton x:Name="NavHome" Content="Principal" GroupName="Nav" Style="{StaticResource Aba}" IsChecked="True"/>
+<RadioButton x:Name="NavGraphics" Content="Gráficos" GroupName="Nav" Style="{StaticResource Aba}"/>
+<RadioButton x:Name="NavOptiSix" Content="OptiSIX" GroupName="Nav" Style="{StaticResource Aba}"/>
+<RadioButton x:Name="NavMods" Content="Mods" GroupName="Nav" Style="{StaticResource Aba}"/>
+<RadioButton x:Name="NavSystem" Content="Sistema" GroupName="Nav" Style="{StaticResource Aba}"/>
+</StackPanel></Border>
+<StackPanel Grid.Row="3">
+<Border x:Name="Banner" Visibility="Collapsed" Background="{StaticResource B0}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,8"><DockPanel>
+<StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0"><StackPanel x:Name="BannerButtons" Orientation="Horizontal"><Button x:Name="BannerZip" Content="Gerar ZIP"/><Button x:Name="BannerLogs" Content="Registros" Margin="6,0,0,0"/></StackPanel><Button x:Name="BannerClose" Content="OK" Margin="6,0,0,0"/></StackPanel>
+<StackPanel><TextBlock x:Name="BannerTitle" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock x:Name="BannerText" TextWrapping="Wrap" Foreground="#D2D2DA" Margin="0,2,0,0"/></StackPanel></DockPanel></Border>
+<Border x:Name="UpdateCard" Visibility="Collapsed" Background="{StaticResource B0}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,8"><DockPanel>
+<StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"><Button x:Name="UpdateNotes" Content="O que mudou"/><Button x:Name="UpdateButton" Content="Atualizar agora" Margin="6,0,0,0"/></StackPanel>
+<StackPanel><TextBlock x:Name="UpdateTitle" FontWeight="SemiBold" Foreground="{StaticResource Yellow}"/><TextBlock x:Name="UpdateText" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/></StackPanel></DockPanel></Border>
+</StackPanel>
+<ScrollViewer x:Name="Scroller" Grid.Row="4" VerticalScrollBarVisibility="Auto" Focusable="False"><Grid Margin="14">
+<Grid x:Name="PageHome">
+<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<GroupBox Header="Partida" >
+<StackPanel>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Text="Começar em" Style="{StaticResource Rotulo}"/>
+<ComboBox x:Name="CmbSave" Grid.Column="1" AutomationProperties.Name="Começar em"/>
+<Button x:Name="SaveMenu" Grid.Column="2" Content="Saves…" Margin="6,3,0,3" Padding="9,2" Height="25"/>
+<TextBlock Grid.Row="1" Text="Trecho" Style="{StaticResource Rotulo}"/>
+<TextBlock x:Name="SaveTitle" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Valor}"/>
+<TextBlock Grid.Row="2" Text="Último save" Style="{StaticResource Rotulo}"/>
+<TextBlock x:Name="SaveDate" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Valor}"/>
+</Grid>
+<CheckBox x:Name="ChkMods" Content="Carregar mods ao iniciar" Margin="0,7,0,0"/>
+<CheckBox x:Name="ChkSixHome" Content="Mod OptiSIX ligado" Margin="0,7,0,1"/>
+</StackPanel>
+</GroupBox>
+<GroupBox Header="Imagem" Grid.Column="2">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Resolução" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbResHome" AutomationProperties.Name="Resolução">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="960x540" Content="960x540"/>
+  <ComboBoxItem Tag="1024x576" Content="1024x576"/>
+  <ComboBoxItem Tag="1152x648" Content="1152x648"/>
+  <ComboBoxItem Tag="1280x720" Content="1280x720"/>
+  <ComboBoxItem Tag="1360x768" Content="1360x768"/>
+  <ComboBoxItem Tag="1536x864" Content="1536x864"/>
+  <ComboBoxItem Tag="1600x900" Content="1600x900"/>
+  <ComboBoxItem Tag="1664x936" Content="1664x936"/>
+  <ComboBoxItem Tag="1920x1080" Content="1920x1080"/>
+  <ComboBoxItem Tag="2560x1440" Content="2560x1440"/>
+  <ComboBoxItem Tag="3840x2160" Content="3840x2160 (4K)"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Escala interna" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbScaleHome" AutomationProperties.Name="Escala interna" ToolTip="Quanto da imagem a placa desenha antes do upscaler.">
+  <ComboBoxItem Tag="ultra performance" Content="33%"/>
+  <ComboBoxItem Tag="0.4" Content="40%"/>
+  <ComboBoxItem Tag="performance" Content="50%"/>
+  <ComboBoxItem Tag="balanced" Content="58%"/>
+  <ComboBoxItem Tag="quality" Content="67%"/>
+  <ComboBoxItem Tag="ultra quality" Content="77%"/>
+  <ComboBoxItem Tag="native" Content="100% (sem escala)"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Upscaler" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbUpscalerHome" AutomationProperties.Name="Upscaler" ToolTip="DittoSR pesa menos na RX 580. Desligado: o jogo desenha a 2/3 da resolução e a escala interna não vale.">
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="fsr" Content="FSR 3.1.6"/>
+  <ComboBoxItem Tag="dittosr" Content="DittoSR 0.7.1"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Limite de FPS" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbFpsHome" AutomationProperties.Name="Limite de FPS" ToolTip="Sem limite vai até 240, o máximo que o jogo aceita.">
+  <ComboBoxItem Tag="30" Content="30"/>
+  <ComboBoxItem Tag="40" Content="40"/>
+  <ComboBoxItem Tag="60" Content="60"/>
+  <ComboBoxItem Tag="120" Content="120"/>
+  <ComboBoxItem Tag="240" Content="Sem limite"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+<GroupBox Header="Presets" Grid.Row="1" Grid.ColumnSpan="3" Margin="0,12,0,0">
+<UniformGrid Columns="5" Margin="-2,2,-2,0">
+<Button x:Name="Preset1" Content="Sonho Lúcido" Margin="2,0" Height="27" Padding="4,2"/>
+<Button x:Name="Preset2" Content="Desempenho" Margin="2,0" Height="27" Padding="4,2"/>
+<Button x:Name="Preset3" Content="Equilibrado" Margin="2,0" Height="27" Padding="4,2"/>
+<Button x:Name="Preset4" Content="Qualidade" Margin="2,0" Height="27" Padding="4,2"/>
+<Button x:Name="Preset5" Content="Ultra qualidade" Margin="2,0" Height="27" Padding="4,2"/>
+</UniformGrid>
+</GroupBox>
+<Border Grid.Row="2" Grid.ColumnSpan="3" Height="122" Margin="0,14,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="{StaticResource B0}">
+<TextBox x:Name="LogBox" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="#C5C5CF" FontFamily="Consolas" FontSize="12" Padding="8,6" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" AutomationProperties.Name="Registro"/>
+</Border>
+</Grid>
+<Grid x:Name="PageGraphics" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<StackPanel>
+<GroupBox Header="Imagem" >
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Resolução" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbRes" AutomationProperties.Name="Resolução">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="960x540" Content="960x540"/>
+  <ComboBoxItem Tag="1024x576" Content="1024x576"/>
+  <ComboBoxItem Tag="1152x648" Content="1152x648"/>
+  <ComboBoxItem Tag="1280x720" Content="1280x720"/>
+  <ComboBoxItem Tag="1360x768" Content="1360x768"/>
+  <ComboBoxItem Tag="1536x864" Content="1536x864"/>
+  <ComboBoxItem Tag="1600x900" Content="1600x900"/>
+  <ComboBoxItem Tag="1664x936" Content="1664x936"/>
+  <ComboBoxItem Tag="1920x1080" Content="1920x1080"/>
+  <ComboBoxItem Tag="2560x1440" Content="2560x1440"/>
+  <ComboBoxItem Tag="3840x2160" Content="3840x2160 (4K)"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Escala interna" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbScale" AutomationProperties.Name="Escala interna" ToolTip="Quanto da imagem a placa desenha antes do upscaler.">
+  <ComboBoxItem Tag="ultra performance" Content="33%"/>
+  <ComboBoxItem Tag="0.4" Content="40%"/>
+  <ComboBoxItem Tag="performance" Content="50%"/>
+  <ComboBoxItem Tag="balanced" Content="58%"/>
+  <ComboBoxItem Tag="quality" Content="67%"/>
+  <ComboBoxItem Tag="ultra quality" Content="77%"/>
+  <ComboBoxItem Tag="native" Content="100% (sem escala)"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Upscaler" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbUpscaler" AutomationProperties.Name="Upscaler" ToolTip="DittoSR pesa menos na RX 580. Desligado: o jogo desenha a 2/3 da resolução e a escala interna não vale.">
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="fsr" Content="FSR 3.1.6"/>
+  <ComboBoxItem Tag="dittosr" Content="DittoSR 0.7.1"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Limite de FPS" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbFps" AutomationProperties.Name="Limite de FPS" ToolTip="Sem limite vai até 240, o máximo que o jogo aceita.">
+  <ComboBoxItem Tag="30" Content="30"/>
+  <ComboBoxItem Tag="40" Content="40"/>
+  <ComboBoxItem Tag="60" Content="60"/>
+  <ComboBoxItem Tag="120" Content="120"/>
+  <ComboBoxItem Tag="240" Content="Sem limite"/>
+</ComboBox>
+<TextBlock Grid.Row="4" Text="Geração de quadros" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="4" Grid.Column="1" x:Name="CmbFg" AutomationProperties.Name="Geração de quadros" ToolTip="Imagem mais fluida, com mais atraso no controle. Precisa do upscaler ligado.">
+  <ComboBoxItem Tag="off" Content="Desligada"/>
+  <ComboBoxItem Tag="ditto" Content="Ditto 2x"/>
+  <ComboBoxItem Tag="fsr" Content="FSR 3 2x"/>
+  <ComboBoxItem Tag="mvfg" Content="MVFG 2x"/>
+</ComboBox>
+<TextBlock Grid.Row="5" Text="Ritmo de quadros" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="5" Grid.Column="1" x:Name="CmbPacing" AutomationProperties.Name="Ritmo de quadros">
+  <ComboBoxItem Tag="adaptive" Content="Adaptado"/>
+  <ComboBoxItem Tag="even" Content="Uniforme"/>
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+</ComboBox>
+<TextBlock Grid.Row="6" Text="Brilho" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="6" Grid.Column="1" x:Name="CmbExposure" AutomationProperties.Name="Brilho">
+  <ComboBoxItem Tag="0.00" Content="Escuro"/>
+  <ComboBoxItem Tag="0.30" Content="Um pouco escuro"/>
+  <ComboBoxItem Tag="0.60" Content="Padrão"/>
+  <ComboBoxItem Tag="0.90" Content="Um pouco claro"/>
+  <ComboBoxItem Tag="1.20" Content="Claro"/>
+</ComboBox>
+<TextBlock Grid.Row="7" Text="Visão a pé" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="7" Grid.Column="1" x:Name="CmbFov" AutomationProperties.Name="Visão a pé" ToolTip="Campo de visão atrás do personagem. Mais largo mostra mais mundo e pesa mais.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="80" Content="80°"/>
+  <ComboBoxItem Tag="85" Content="85°"/>
+  <ComboBoxItem Tag="90" Content="90°"/>
+  <ComboBoxItem Tag="95" Content="95°"/>
+  <ComboBoxItem Tag="100" Content="100°"/>
+  <ComboBoxItem Tag="105" Content="105°"/>
+  <ComboBoxItem Tag="110" Content="110°"/>
+  <ComboBoxItem Tag="115" Content="115°"/>
+  <ComboBoxItem Tag="120" Content="120°"/>
+</ComboBox>
+<TextBlock Grid.Row="8" Text="Visão no carro" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="8" Grid.Column="1" x:Name="CmbFovCar" AutomationProperties.Name="Visão no carro">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="80" Content="80°"/>
+  <ComboBoxItem Tag="85" Content="85°"/>
+  <ComboBoxItem Tag="90" Content="90°"/>
+  <ComboBoxItem Tag="95" Content="95°"/>
+  <ComboBoxItem Tag="100" Content="100°"/>
+  <ComboBoxItem Tag="105" Content="105°"/>
+  <ComboBoxItem Tag="110" Content="110°"/>
+  <ComboBoxItem Tag="115" Content="115°"/>
+  <ComboBoxItem Tag="120" Content="120°"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+<GroupBox Header="Qualidade" Margin="0,12,0,0">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Água" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbWater" AutomationProperties.Name="Água">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Partículas" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbParticles" AutomationProperties.Name="Partículas" ToolTip="Fumaça, fogo e poeira.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Árvores" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbTrees" AutomationProperties.Name="Árvores">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Decalques" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbDecals" AutomationProperties.Name="Decalques" ToolTip="Sujeira, pichações e marcas nas superfícies.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="4" Text="Textura das pessoas" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="4" Grid.Column="1" x:Name="CmbPeople" AutomationProperties.Name="Textura das pessoas" ToolTip="Usa mais memória da placa.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="5" Text="Textura dos carros" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="5" Grid.Column="1" x:Name="CmbCarTex" AutomationProperties.Name="Textura dos carros" ToolTip="Usa mais memória da placa.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+</StackPanel>
+<StackPanel Grid.Column="2">
+<GroupBox Header="Mundo" >
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Distância LOD" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbLod" AutomationProperties.Name="Distância LOD" ToolTip="Até onde os objetos mantêm o detalhe.">
+  <ComboBoxItem Tag="0.25" Content="25%"/>
+  <ComboBoxItem Tag="0.5" Content="50%"/>
+  <ComboBoxItem Tag="0.75" Content="75%"/>
+  <ComboBoxItem Tag="1" Content="100%"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Objetos pequenos" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbCull" AutomationProperties.Name="Objetos pequenos">
+  <ComboBoxItem Tag="4" Content="Corta até 4 px"/>
+  <ComboBoxItem Tag="2" Content="Corta até 2 px"/>
+  <ComboBoxItem Tag="1" Content="Corta até 1 px"/>
+  <ComboBoxItem Tag="0" Content="Desenha todos"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Grama" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbGrass" AutomationProperties.Name="Grama">
+  <ComboBoxItem Tag="0.25" Content="25%"/>
+  <ComboBoxItem Tag="0.5" Content="50%"/>
+  <ComboBoxItem Tag="0.75" Content="75%"/>
+  <ComboBoxItem Tag="1" Content="100%"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Texturas ao longe" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbTexDist" AutomationProperties.Name="Texturas ao longe">
+  <ComboBoxItem Tag="0.25" Content="25%"/>
+  <ComboBoxItem Tag="0.5" Content="50%"/>
+  <ComboBoxItem Tag="0.75" Content="75%"/>
+  <ComboBoxItem Tag="1" Content="100%"/>
+</ComboBox>
+<TextBlock Grid.Row="4" Text="Detalhe de textura" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="4" Grid.Column="1" x:Name="CmbTexDetail" AutomationProperties.Name="Detalhe de textura" ToolTip="Acima de 2 níveis abaixo a memória de 8 GB pode encher.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="full" Content="Completo"/>
+  <ComboBoxItem Tag="1 level down" Content="1 nível abaixo"/>
+  <ComboBoxItem Tag="2 levels down" Content="2 níveis abaixo"/>
+</ComboBox>
+<TextBlock Grid.Row="5" Text="Teto de textura" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="5" Grid.Column="1" x:Name="CmbTexDim" AutomationProperties.Name="Teto de textura">
+  <ComboBoxItem Tag="1024" Content="1024"/>
+  <ComboBoxItem Tag="2048" Content="2048"/>
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+</ComboBox>
+<TextBlock Grid.Row="6" Text="Carros em detalhe" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="6" Grid.Column="1" x:Name="CmbVeh" AutomationProperties.Name="Carros em detalhe" ToolTip="Quantos carros usam o modelo completo ao mesmo tempo.">
+  <ComboBoxItem Tag="0" Content="0"/>
+  <ComboBoxItem Tag="1" Content="1"/>
+  <ComboBoxItem Tag="2" Content="2"/>
+  <ComboBoxItem Tag="4" Content="4"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+<GroupBox Header="Luz" Margin="0,12,0,0">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Luz global (GI)" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbGi" AutomationProperties.Name="Luz global (GI)" ToolTip="Baixa: superfícies lisas podem piscar na RX 580.">
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="balanced" Content="Equilibrada"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Sombra do sol" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbSun" AutomationProperties.Name="Sombra do sol">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Sombra das luzes" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbLocal" AutomationProperties.Name="Sombra das luzes">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Sombra suave" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbSoft" AutomationProperties.Name="Sombra suave">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="4" Text="Reflexos" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="4" Grid.Column="1" x:Name="CmbReflection" AutomationProperties.Name="Reflexos">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+<TextBlock Grid.Row="5" Text="Neblina e raios" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="5" Grid.Column="1" x:Name="CmbFog" AutomationProperties.Name="Neblina e raios">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="low" Content="Baixa"/>
+  <ComboBoxItem Tag="medium" Content="Média"/>
+  <ComboBoxItem Tag="high" Content="Alta"/>
+  <ComboBoxItem Tag="ultra" Content="Ultra"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+<GroupBox Header="Efeitos de tela" Margin="0,12,0,0">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Borrão" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbBlur" AutomationProperties.Name="Borrão" ToolTip="Borrão de movimento. O corte do OptiSIX também tira.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Reflexo de lente" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbFlares" AutomationProperties.Name="Reflexo de lente" ToolTip="O corte do OptiSIX também tira.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Vinheta" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbVignette" AutomationProperties.Name="Vinheta" ToolTip="Bordas da tela mais escuras.">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Granulação" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbGrain" AutomationProperties.Name="Granulação">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+</StackPanel>
+</Grid>
+<StackPanel x:Name="PageOptiSix" Visibility="Collapsed">
+<CheckBox x:Name="ChkSix" Content="Mod OptiSIX ligado" FontWeight="SemiBold" Margin="0,0,0,12"/>
+<StackPanel x:Name="SixBody">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<GroupBox Header="População e alcance" >
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Pedestres" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbCrowd" AutomationProperties.Name="Pedestres">
+  <ComboBoxItem Tag="10" Content="10%"/>
+  <ComboBoxItem Tag="25" Content="25%"/>
+  <ComboBoxItem Tag="50" Content="50%"/>
+  <ComboBoxItem Tag="75" Content="75%"/>
+  <ComboBoxItem Tag="100" Content="100%"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Tráfego" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbTraffic" AutomationProperties.Name="Tráfego">
+  <ComboBoxItem Tag="10" Content="10%"/>
+  <ComboBoxItem Tag="25" Content="25%"/>
+  <ComboBoxItem Tag="50" Content="50%"/>
+  <ComboBoxItem Tag="75" Content="75%"/>
+  <ComboBoxItem Tag="100" Content="100%"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Horizonte" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbView" AutomationProperties.Name="Horizonte" ToolTip="Até onde o mundo é desenhado.">
+  <ComboBoxItem Tag="300" Content="300 m"/>
+  <ComboBoxItem Tag="500" Content="500 m"/>
+  <ComboBoxItem Tag="750" Content="750 m"/>
+  <ComboBoxItem Tag="1500" Content="1500 m"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+<GroupBox Header="Sombras e cortes prontos" Grid.Column="2">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Sombras" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbShadow" AutomationProperties.Name="Sombras">
+  <ComboBoxItem Tag="normal" Content="Normal"/>
+  <ComboBoxItem Tag="no-local" Content="Sem postes e faróis"/>
+  <ComboBoxItem Tag="no-sun" Content="Sem sol"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Sombra dos cabos" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbCables" AutomationProperties.Name="Sombra dos cabos" ToolTip="Sombra dos cabos dos postes.">
+  <ComboBoxItem Tag="off" Content="Ligada"/>
+  <ComboBoxItem Tag="tier1" Content="Desligada"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Cortes prontos" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbCuts" AutomationProperties.Name="Cortes prontos">
+  <ComboBoxItem Tag="off" Content="Nenhum"/>
+  <ComboBoxItem Tag="standard" Content="Padrão"/>
+  <ComboBoxItem Tag="plus_clouds" Content="Padrão + nuvens e grama"/>
+  <ComboBoxItem Tag="potato" Content="Máximo"/>
+  <ComboBoxItem Tag="custom" Content="Personalizado"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+</Grid>
+<GroupBox Header="Cortes (marcado = sai do jogo)" Margin="0,12,0,0">
+<UniformGrid Columns="3" Margin="0,2,0,0">
+<CheckBox x:Name="OptCut_contact" Content="Sombras de contato" ToolTip="Sombra fina onde objetos e pessoas tocam o chão." Margin="0,4"/>
+<CheckBox x:Name="OptCut_flares" Content="Reflexos de lente" ToolTip="Reflexos do sol e das luzes na lente." Margin="0,4"/>
+<CheckBox x:Name="OptCut_coronas" Content="Brilho das luzes" ToolTip="Halo em volta de postes e faróis." Margin="0,4"/>
+<CheckBox x:Name="OptCut_postfx" Content="Borrão de movimento" ToolTip="Borrão de movimento, ar quente, bordas borradas e vinheta da mira." Margin="0,4"/>
+<CheckBox x:Name="OptCut_water" Content="Espuma e poças" ToolTip="Espuma da água e respingos em poças." Margin="0,4"/>
+<CheckBox x:Name="OptCut_trails" Content="Marcas no chão" ToolTip="Pegadas e marcas de pneu na areia e na lama." Margin="0,4"/>
+<CheckBox x:Name="OptCut_foliage" Content="Folhagem simples" ToolTip="Sem sombra da grama; árvores com menos detalhe." Margin="0,4"/>
+<CheckBox x:Name="OptCut_surfaces" Content="Relevo e decalques" ToolTip="Relevo das superfícies e decalques na qualidade mínima." Margin="0,4"/>
+<CheckBox x:Name="OptCut_raytracing" Content="Preparo de ray tracing" ToolTip="Trabalho de CPU que a RX 580 não usa. Não muda a imagem." Margin="0,4"/>
+<CheckBox x:Name="OptCut_detail" Content="LOD no motor" ToolTip="Aplica a Distância LOD também dentro do motor." Margin="0,4"/>
+<CheckBox x:Name="OptCut_clouds" Content="Nuvens" ToolTip="Tira as nuvens volumétricas." Margin="0,4"/>
+<CheckBox x:Name="OptCut_grass" Content="Grama" ToolTip="Tira a grama." Margin="0,4"/>
+<CheckBox x:Name="OptCut_textures" Content="Texturas distantes" ToolTip="Texturas mais simples ao longe." Margin="0,4"/>
+<CheckBox x:Name="OptCut_trees" Content="Árvores" ToolTip="Tira as árvores. Muda muito a imagem." Margin="0,4"/>
+<CheckBox x:Name="OptCut_peds" Content="Pessoas simples" ToolTip="Pessoas com o modelo simples." Margin="0,4"/>
+</UniformGrid>
+</GroupBox>
+</StackPanel>
+</StackPanel>
+<StackPanel x:Name="PageMods" Visibility="Collapsed" Margin="-14">
+<Border Padding="14,9" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"><DockPanel LastChildFill="False">
+<CheckBox x:Name="ChkMods2" Content="Carregar mods ao iniciar"/>
+<Button x:Name="ModFolder" DockPanel.Dock="Right" Content="Abrir pasta" Margin="6,0,0,0"/><Button x:Name="ModAdd" DockPanel.Dock="Right" Content="Adicionar .asi, .dll ou .zip"/>
+</DockPanel></Border>
+<Border Background="{StaticResource B1}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,5"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="92"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="104"/><ColumnDefinition Width="86"/></Grid.ColumnDefinitions>
+<TextBlock Grid.Column="1" Text="Mod" Style="{StaticResource Cab}"/><TextBlock Grid.Column="2" Text="Tipo" Style="{StaticResource Cab}"/><TextBlock Grid.Column="3" Text="Arquivo" Style="{StaticResource Cab}"/><TextBlock Grid.Column="4" Text="Situação" Style="{StaticResource Cab}"/></Grid></Border>
+<StackPanel x:Name="ModRows"/>
+<TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="14,10" Text="Para instalar: em Abrir site, baixe o .zip do mod. Depois clique em Adicionar e escolha esse .zip, sem extrair."/>
+</StackPanel>
+<StackPanel x:Name="PageSystem" Visibility="Collapsed">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<GroupBox Header="Memória e filas" >
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Streaming (MB)" Style="{StaticResource Rotulo}"/>
+<TextBox Grid.Row="0" Grid.Column="1" x:Name="BudgetBox" Margin="0,3" Height="25" AutomationProperties.Name="Streaming (MB)" ToolTip="Memória para texturas e modelos. 2560 é o testado em 8 GB; default usa o valor do jogo."/>
+<TextBlock Grid.Row="1" Text="Cópias da memória" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbCopy" AutomationProperties.Name="Cópias da memória" ToolTip="Fila própria copia enquanto a placa desenha. Se a placa parar, volta sozinho para Junto.">
+  <ComboBoxItem Tag="own" Content="Fila própria"/>
+  <ComboBoxItem Tag="shared" Content="Junto"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Banco de malhas" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbBank" AutomationProperties.Name="Banco de malhas" ToolTip="São dois bancos deste tamanho na memória da placa.">
+  <ComboBoxItem Tag="64" Content="64 MB"/>
+  <ComboBoxItem Tag="96" Content="96 MB"/>
+  <ComboBoxItem Tag="128" Content="128 MB"/>
+  <ComboBoxItem Tag="192" Content="192 MB"/>
+</ComboBox>
+<TextBlock Grid.Row="3" Text="Modo de malhas" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbMeshVs" AutomationProperties.Name="Modo de malhas" ToolTip="Teste: sem ganho de FPS na RX 580; a primeira abertura depois de trocar demora mais.">
+  <ComboBoxItem Tag="off" Content="Estável"/>
+  <ComboBoxItem Tag="on" Content="Teste"/>
+</ComboBox>
+<TextBlock Grid.Row="4" Text="Barreiras" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="4" Grid.Column="1" x:Name="CmbBarrier" AutomationProperties.Name="Barreiras">
+  <ComboBoxItem Tag="default" Content="Escopada"/>
+  <ComboBoxItem Tag="full" Content="Completa"/>
+</ComboBox>
+<TextBlock Grid.Row="5" Text="Teto de espera" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="5" Grid.Column="1" x:Name="CmbCompute" AutomationProperties.Name="Teto de espera" ToolTip="Limita a espera por shaders ainda não compilados.">
+  <ComboBoxItem Tag="50" Content="50 ms"/>
+  <ComboBoxItem Tag="0" Content="Desligado"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+<GroupBox Header="Sistema" Grid.Column="2">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Perfil de console" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbConsole" AutomationProperties.Name="Perfil de console" ToolTip="Series S usa menos memória da placa.">
+  <ComboBoxItem Tag="series-s" Content="Series S"/>
+  <ComboBoxItem Tag="series-x" Content="Series X"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Medir passes da placa" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbCardTimes" AutomationProperties.Name="Medir passes da placa" ToolTip="Grava o tempo de cada efeito no play.log. Pesa um pouco.">
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Diagnóstico de falha" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbFault" AutomationProperties.Name="Diagnóstico de falha" ToolTip="Grava a causa no vkd3d.log quando a placa para.">
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+</Grid>
+</GroupBox>
+</Grid>
+<GroupBox Header="Jogo" Margin="0,12,0,0">
+<Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+<Grid><Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Janela" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbWindow" AutomationProperties.Name="Janela">
+  <ComboBoxItem Tag="auto" Content="Do menu F10"/>
+  <ComboBoxItem Tag="borderless" Content="Tela cheia sem borda"/>
+  <ComboBoxItem Tag="windowed" Content="Janela"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Painel de FPS" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbPanel" AutomationProperties.Name="Painel de FPS">
+  <ComboBoxItem Tag="auto" Content="Do menu F10"/>
+  <ComboBoxItem Tag="0" Content="Desligado"/>
+  <ComboBoxItem Tag="mini" Content="Pequeno"/>
+  <ComboBoxItem Tag="1" Content="Completo"/>
+</ComboBox>
+<TextBlock Grid.Row="2" Text="Primeira pessoa" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbFirst" AutomationProperties.Name="Primeira pessoa">
+  <ComboBoxItem Tag="default" Content="Do jogo"/>
+  <ComboBoxItem Tag="off" Content="Desligado"/>
+  <ComboBoxItem Tag="on" Content="Ligado"/>
+</ComboBox>
+</Grid>
+<Grid Grid.Column="2"><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<TextBlock Grid.Row="0" Text="Velocidade do mouse" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbMouse" AutomationProperties.Name="Velocidade do mouse">
+  <ComboBoxItem Tag="auto" Content="Do menu F10"/>
+  <ComboBoxItem Tag="0.5" Content="0.5x"/>
+  <ComboBoxItem Tag="0.75" Content="0.75x"/>
+  <ComboBoxItem Tag="1" Content="1x"/>
+  <ComboBoxItem Tag="1.25" Content="1.25x"/>
+  <ComboBoxItem Tag="1.5" Content="1.5x"/>
+  <ComboBoxItem Tag="2" Content="2x"/>
+  <ComboBoxItem Tag="3" Content="3x"/>
+</ComboBox>
+<TextBlock Grid.Row="1" Text="Botões na tela" Style="{StaticResource Rotulo}"/>
+<ComboBox Grid.Row="1" Grid.Column="1" x:Name="CmbPrompts" AutomationProperties.Name="Botões na tela">
+  <ComboBoxItem Tag="auto" Content="Automático"/>
+  <ComboBoxItem Tag="keys" Content="Teclado"/>
+  <ComboBoxItem Tag="xbox" Content="Xbox"/>
+  <ComboBoxItem Tag="playstation" Content="PlayStation"/>
+</ComboBox>
+</Grid>
+</Grid>
+</GroupBox>
+
+<Border BorderBrush="{StaticResource Line}" BorderThickness="1,1,1,0" Margin="0,14,0,0"><StackPanel>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Pasta do jogo" VerticalAlignment="Center"/><TextBlock x:Name="OptFolderText" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="OptChangeFolder" Content="Alterar" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Pasta dos saves" VerticalAlignment="Center"/><TextBlock Text="data\7952987A\saves" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="OpenSaves" Content="Abrir" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Cópias dos saves" VerticalAlignment="Center"/><TextBlock Text="saves\copias" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="OpenCopies" Content="Abrir" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Opções do F10" VerticalAlignment="Center"/><TextBlock x:Name="SettingsNote" Text="data\7952987A\settings.ini" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="OpenSettings" Content="Abrir" Margin="6,0,0,0"/><Button x:Name="ResetGraphics" Content="Padrão RX 580" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Registros" VerticalAlignment="Center"/><TextBlock x:Name="ZipNote" Text="logs" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="LogsButton" Content="Abrir" Margin="6,0,0,0"/><Button x:Name="ZipButton" Content="Gerar ZIP" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Atualização" VerticalAlignment="Center"/><TextBlock x:Name="LatestNote" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="CheckButton" Content="Verificar" Margin="6,0,0,0"/><Button x:Name="OpenChanges" Content="Releases" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Código e licenças" VerticalAlignment="Center"/><TextBlock Text="GPL-3.0-or-later" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="OpenCode" Content="Código" Margin="6,0,0,0"/><Button x:Name="OpenLicenses" Content="Licenças" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<Border BorderBrush="#34343B" BorderThickness="0,0,0,1" Padding="11,4"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<TextBlock Text="Ajuda" VerticalAlignment="Center"/><TextBlock Text="LEIAME" Style="{StaticResource Valor}" Grid.Column="1" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="OpenReadme" Content="Abrir" Margin="6,0,0,0"/><Button x:Name="KnownToggle" Content="Problemas conhecidos" Margin="6,0,0,0"/></StackPanel></Grid></Border>
+<TextBlock x:Name="KnownList" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="11,8" LineHeight="19"><Run Text="Primeira abertura demorada: os shaders são compilados e ficam no cache."/><LineBreak/><Run Text="1920x1080: a imagem pode ficar branca por 1 a 2 minutos ao entrar no mundo."/><LineBreak/><Run Text="Device removed: a placa para e o jogo fecha; o save continua."/><LineBreak/><Run Text="F10, Tinted see-through shadows: fecha o jogo. F10, nitidez do FSR: deixa a tela branca."/><LineBreak/><Run Text="Geração de quadros: mais atraso no controle quando o FPS real é baixo."/></TextBlock>
+</StackPanel></Border>
+</StackPanel>
+</Grid></ScrollViewer>
+<Border Grid.Row="5" Background="{StaticResource B1}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"><DockPanel Margin="14,0">
+<Button x:Name="PlayButton" DockPanel.Dock="Right" Style="{StaticResource Ir}" Content="Iniciar jogo" Height="41" MinWidth="170" Padding="18,0" IsDefault="False"/>
+<StackPanel VerticalAlignment="Center" Margin="0,0,14,0"><TextBlock x:Name="LastMatch" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="FootText" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/></StackPanel></DockPanel></Border>
+<Border Grid.Row="6" Background="{StaticResource B0}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"><DockPanel LastChildFill="False" TextElement.FontSize="12" TextElement.Foreground="{StaticResource Muted}">
+<StackPanel Orientation="Horizontal" Margin="12,0"><Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Ok}" Margin="0,0,6,0"/><TextBlock x:Name="StatusText" VerticalAlignment="Center"/></StackPanel>
+<TextBlock x:Name="StatusCard" VerticalAlignment="Center" Margin="12,0"/><TextBlock x:Name="StatusGame" VerticalAlignment="Center" Margin="12,0"/><TextBlock x:Name="StatusMods" VerticalAlignment="Center" Margin="12,0"/>
+<TextBlock x:Name="VersionChip" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0"/></DockPanel></Border>
+<Border x:Name="Prompt" Grid.RowSpan="7" Background="#B0101014" Visibility="Collapsed"><Border Background="{StaticResource B2}" BorderBrush="{StaticResource Muted}" BorderThickness="1" Width="380" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="16"><StackPanel>
+<TextBlock x:Name="PromptText" TextWrapping="Wrap"/><TextBox x:Name="PromptBox" Height="27" Margin="0,8,0,12" MaxLength="60" AutomationProperties.Name="Nome"/>
+<StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button x:Name="PromptCancel" Content="Cancelar"/><Button x:Name="PromptOk" Content="Salvar" Margin="6,0,0,0"/></StackPanel></StackPanel></Border></Border>
+</Grid>
 </Window>

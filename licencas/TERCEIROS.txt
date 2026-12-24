@@ -1,18 +1,20 @@
 ﻿O QUE VEM NO PACOTE E SUAS LICENÇAS
 ===================================
 
-LMScenova-Larp.exe (o lançador)
+Vagenis580.exe (o lançador)
   Licença: GPL-3.0-or-later (licencas\larp-GPL-3.0.txt).
   Código: codigo\lancador\.
-  Ícone: marca LM da LM Scenova Studios.
 
 bin\Scenova-Larp.exe e bin\shader-replace\  - larp (LarpCity), modificado para a RX 580
     (o Scenova-Larp.exe é o larp.exe com outro nome)
   Licença: GPL-3.0-or-later (licencas\larp-GPL-3.0.txt).
   Original: https://github.com/larpcity/larp
-  Mudanças: codigo\larp-rx580.patch (sobre o commit 1c9c236d3119fd7aef3443554e457739243f0692).
+  Mudanças: codigo\larp-rx580.patch (sobre o commit 87f901788e88df0760a3dc486fed022a2755e2e5, release/amd-v1.3.1).
   O larp é uma versão modificada do VIctory (https://github.com/Marvisak/VIctory)
   e do larp original do CNF, também GPL-3.0-or-later.
+  Traz ideias e trechos do Larp-Navi (https://github.com/kazin1898/Larp-Navi,
+  GPL-3.0-or-later) e os pontos do motor do OptiSIX
+  (https://github.com/OptiJuegos/OptiSIX, MIT, licencas\OptiSIX-MIT.txt).
 
 bin\d3d12.dll e bin\d3d12core.dll  - vkd3d-proton 3.2, modificado
   Licença: LGPL-2.1-or-later (licencas\vkd3d-proton-LGPL-2.1.txt e
@@ -31,6 +33,10 @@ bin\fsr\  - AMD FidelityFX SDK (FSR), sem mudanças, como vem no larp
   Licença: MIT, Advanced Micro Devices, Inc.
   Original: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
 
+bin\dittosr\  - DittoSR 0.7.1 (upscaler); só o dittosr.ini foi ajustado
+  Licença: MIT, Vancete (licencas\dittosr\, com os avisos de terceiros).
+  Original: https://github.com/Vancete/DittoSR
+
 bin\D3D12\  - Microsoft DirectX 12 Agility SDK, sem mudanças, como vem no larp
   Licença: a da Microsoft para o Agility SDK, que permite redistribuir estes
   arquivos com um programa. Texto: no pacote Microsoft.Direct3D.D3D12 em
@@ -40,4 +46,14 @@ bin\msvcp140.dll, bin\vcruntime140.dll, bin\vcruntime140_1.dll
   Runtime do Microsoft Visual C++, redistribuível pelos termos de licença do
   Microsoft Visual Studio.
 
-Nenhum arquivo do jogo vem neste pacote.
+saves\  - pontos de início prontos, feitos por jogadores e publicados em
+  https://libertycity.net/files/gta-6/ (só as pastas SARC de cada um)
+  Keys, depois do prólogo   neoru-droid   249341
+  34%, Starlet Motel        neoru-droid   249435
+  37%, capítulo 2           STR1KE        249873
+  46%, capítulo 3           STR1KE        250190
+  65%, antes do banco       STR1KE        250553
+  100%, história completa   Alex 981      249343
+  O número é o da página do save no site.
+
+Fora esses saves, nenhum arquivo do jogo vem neste pacote.

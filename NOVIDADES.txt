@@ -3,6 +3,18 @@
 O que mudou em cada versão, da mais nova para a mais antiga. O lançador mostra
 a parte da versão nova logo depois de uma atualização.
 
+== 2.0.0 (Vagenis580 — Lançador novo, presets, saves, mods e imagem corrigida) ==
+- Lançador novo: janela compacta com as abas Principal, Gráficos, OptiSIX, Mods e Sistema, em português e inglês.
+- Cinco presets: Sonho Lúcido, Desempenho, Equilibrado (recomendado), Qualidade e Ultra qualidade. O segundo clique desfaz.
+- Comece onde quiser: seis saves prontos (fim do prólogo, 34%, 37%, 46%, 65% e 100%), o início do jogo, o seu jogo ou um save importado. Cada troca guarda antes uma cópia.
+- Mods .asi, .dll e .zip pelo lançador. O ViceHook e o Kerosene não derrubam mais o jogo ao abrir; o menu do Kerosene fica no F4.
+- OptiSIX opcional: chave geral e 15 cortes separados.
+- Imagem: DittoSR, FSR ou nenhum upscaler, resoluções de 960x540 a 4K e FPS sem limite (até 240).
+- Corrigidos: tela amarela depois do mapa, mapa e minimapa quebrados, pontos azuis nos contornos à noite e pixels ruins nos reflexos.
+- As cópias de memória têm fila própria: cerca de 4,5 ms a menos por quadro. Se a placa parar, o lançador volta à fila antiga sozinho.
+- Veículos com detalhe e danos normais do jogo, e luz global em médio para reduzir a piscada.
+- Ainda em aberto: a placa pode parar (device removed) de vez em quando, e superfícies lisas podem piscar em alguns lugares.
+
 == 1.1.0 (Vagenis580 — Coalescência Heapfeed, Mesh Stores 128-bit, Fat LTO e Visual 100% Limpo) ==
 - Coalescência diferida da fila de cópias (`heapfeed.rs`, `LARP_HEAP_COALESCE_GAP=4096`):
   - Anúncios `written()` apenas registram intervalos `[from, to)` sem travar `Staging::cut` ou copiar sob lock; no envio (`drain_for_send`), intervalos contíguos ou com gap <= 4096 B (sem jamais cruzar `cards_own`) são fundidos em blocos sequenciais de até 4 MB.

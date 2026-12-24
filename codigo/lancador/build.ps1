@@ -16,6 +16,6 @@ $refs = @(
 & $csc.FullName /nologo /target:winexe /platform:anycpu /optimize+ /langversion:latest /nullable:disable `
     /win32icon:"$here\larp-rx580.ico" /win32manifest:"$here\app.manifest" `
     /resource:"$here\MainWindow.xaml,MainWindow.xaml" /resource:"$here\larp-rx580.ico,larp-rx580.ico" `
-    @refs /out:"$Out\Vagenis580.exe" "$here\Launcher.cs"
+    @refs /out:"$Out\Vagenis580.exe" "$here\Launcher.cs" "$here\Saves.cs" "$here\Mods.cs"
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 Get-Item "$Out\Vagenis580.exe" | Select-Object FullName, Length

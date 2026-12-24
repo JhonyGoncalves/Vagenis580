@@ -12,6 +12,9 @@ powershell -ExecutionPolicy Bypass -File tests\run_all.ps1
 powershell -ExecutionPolicy Bypass -File tests\run_all.ps1 -LogsDir "D:\Jogos\Vagenis580\logs" -CapturesDir "D:\Jogos\Vagenis580\capturas"
 ```
 
+## Medir uma partida
+Dê dois cliques em `tests\medir.cmd`: ele abre o jogo de `build\stage\Vagenis580`, mede o tempo da placa por passe e, quando o jogo fecha, guarda os registros e um `resumo.txt` em `logs\medicoes\<data_hora>\`. O resumo compara com a partida medida antes dela ou, na primeira, com o perfil da v1.1.0 (`logs\profile_gpu_v1.1.0.log`).
+
 ## Protocolo Padronizado de Rota na RX 580 8 GB
 Para comparar builds sem viés, capture **4 screenshots** (em 1280×720 ou 1920×1080, FSR Desempenho, nitidez off) e salve os logs (`play.log`, `vkd3d.log`, `crashes.log`):
 1. `01_exterior_dia.png` — Cena aberta de dia (avaliar FPS, vegetação, sombras e exposição).
